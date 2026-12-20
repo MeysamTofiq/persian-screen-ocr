@@ -44,7 +44,9 @@ def get_result_from_image(
     page_segmentation_mode: PSM = PSM.AUTO,
 ) -> OcrResult:
     """Apply OCR on selected image section."""
-    image = enhance.preprocess(image, resize_factor=resize_factor, padding=padding_size)
+    image = enhance.preprocess(
+        image, resize_factor=resize_factor, padding=padding_size, thicken=True
+    )
     _save_image_in_temp_folder(image, postfix="_enhanced")
 
     # TODO: Improve handling of tesseract_cmd and tessdata_path
