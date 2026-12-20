@@ -9,6 +9,19 @@ from normcap.system import info
 from normcap.system.models import DesktopEnvironment, Screen
 
 
+@pytest.mark.parametrize("use_parent", [True, False])
+def test_tessdata_prefix_accepts_parent_or_direct_directory(
+    tmp_path, monkeypatch, use_parent
+):
+    data = tmp_path / "tessdata"
+    data.mkdir()
+    (data / "fas.traineddata").touch()
+    monkeypatch.setenv("TESSDATA_PREFIX", str(tmp_path if use_parent else data))
+    assert (
+        info.get_tessdata_path(tmp_path / "config", is_packaged=False) == data.resolve()
+    )
+
+
 def test_display_manager_is_wayland(monkeypatch):
     monkeypatch.setenv("XDG_SESSION_TYPE", "")
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland")
@@ -241,6 +254,8 @@ def test_get_tessdata_path(
             m.setattr(info, "is_flatpak", lambda: is_flatpak)
             if has_prefix:
                 m.setenv("TESSDATA_PREFIX", f"{data_file.resolve().parents[1]}")
+            else:
+                m.delenv("TESSDATA_PREFIX", raising=False)
 
             path_briefcase = info.get_tessdata_path(
                 config_directory=info.config_directory(),

@@ -21,6 +21,39 @@ def _parse_str_to_bool(string: str) -> bool:
 # Also exposed as cli-args.
 DEFAULT_SETTINGS = (
     Setting(
+        key="shortcut",
+        flag="",
+        type_=str,
+        value="win+shift+o",
+        help_=(
+            "Global capture shortcut on Windows, e.g. 'win+shift+o' or "
+            "'ctrl+alt+s'. Empty disables it."
+        ),
+        choices=None,
+        cli_arg=True,
+        nargs=None,
+    ),
+    Setting(
+        key="table-mode",
+        flag="",
+        type_=_parse_str_to_bool,
+        value=False,
+        help_="Read aligned text rows and columns as a single table region.",
+        choices=(True, False),
+        cli_arg=True,
+        nargs=None,
+    ),
+    Setting(
+        key="show-result",
+        flag="",
+        type_=_parse_str_to_bool,
+        value=True,
+        help_="Review captured text and tables, search Google or export Office files.",
+        choices=(True, False),
+        cli_arg=True,
+        nargs=None,
+    ),
+    Setting(
         key="color",
         flag="c",
         type_=str,

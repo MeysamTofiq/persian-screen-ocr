@@ -78,6 +78,17 @@ def _clear_caches():
         func.cache_clear()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_instance_socket():
+    """Keep tests independent from a NormCap instance running on the machine."""
+    from normcap.gui.socket_server import SocketServer
+
+    original = SocketServer._name
+    SocketServer._name = f"{original}-tests-{os.getpid()}"
+    yield
+    SocketServer._name = original
+
+
 @pytest.fixture
 def temp_settings(qapp):
     settings = QtCore.QSettings("normcap_tests", "settings")

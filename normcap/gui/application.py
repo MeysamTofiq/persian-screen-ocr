@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 from typing import Any, TypeAlias
@@ -12,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from normcap import app_id, clipboard, notification, screenshot
 from normcap.detection import detector, ocr
 from normcap.detection.models import DetectionMode, DetectionResult
+from normcap.detection.ocr.models import PSM
 from normcap.gui import (
     constants,
     introduction,
@@ -21,6 +23,8 @@ from normcap.gui import (
 )
 from normcap.gui.dbus_application_service import DBusApplicationService
 from normcap.gui.language_manager import LanguageManager
+from normcap.gui.localization import _
+from normcap.gui.result_dialog import ResultDialog
 from normcap.gui.settings import Settings
 from normcap.gui.socket_server import SocketServer
 from normcap.gui.tray import SystemTray
@@ -30,6 +34,7 @@ from normcap.notification.models import ACTION_NAME_NOTIFICATION_CLICKED
 from normcap.screenshot.handlers import dbus_portal
 from normcap.system import info
 from normcap.system.models import Rect, Screen
+from normcap.system.shortcut import GlobalShortcut
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +150,9 @@ class NormcapApp(QtWidgets.QApplication):
         )
         self.settings.com.on_value_changed.connect(self.tray.apply_setting_change)
         self.tray.show()
+
+        self._global_shortcut: GlobalShortcut | None = None
+        self._register_global_shortcut()
 
         # Defer non-crucial init to faster be interactive
         QtCore.QTimer.singleShot(50, self._delayed_init)
@@ -318,6 +326,23 @@ class NormcapApp(QtWidgets.QApplication):
 
     @QtCore.Slot()
     def _run_detection(self, rect: Rect, screen_idx: int) -> None:
+        """Report OCR failures without terminating the capture workflow."""
+        try:
+            self._process_capture(rect, screen_idx)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            logger.exception("Capture processing failed")
+            if self.cli_mode:
+                self.com.on_exit_application.emit(0)
+                return
+            QtWidgets.QMessageBox.warning(
+                None,
+                _("Text recognition failed"),
+                _("Could not read this region. Check the OCR language and try again."),
+            )
+            logger.debug("OCR failure: %s", error)
+            self._minimize_to_tray_or_exit(delay=0)
+
+    def _process_capture(self, rect: Rect, screen_idx: int) -> None:
         """Crop screenshot, perform content recognition on it and process result."""
         cropped_screenshot = utils.crop_image(
             image=self.display_screens[screen_idx].screenshot, rect=rect
@@ -344,6 +369,7 @@ class NormcapApp(QtWidgets.QApplication):
         if bool(self.settings.value("detect-text", type=bool)):
             detection_mode |= DetectionMode.TESSERACT
 
+        structured_results = []
         results = detector.detect(
             image=cropped_screenshot,
             tesseract_bin_path=tesseract_bin_path,
@@ -351,6 +377,13 @@ class NormcapApp(QtWidgets.QApplication):
             language=self.settings.value("language"),
             detect_mode=detection_mode,
             parse_text=bool(self.settings.value("parse-text", type=bool)),
+            on_ocr_result=structured_results.append,
+            page_segmentation_mode=(
+                PSM.SINGLE_BLOCK
+                if self.settings.value("table-mode", type=bool)
+                else PSM.AUTO
+            ),
+            table_mode=bool(self.settings.value("table-mode", type=bool)),
         )
 
         result_text = os.linesep.join(r.text for r in results)
@@ -365,8 +398,29 @@ class NormcapApp(QtWidgets.QApplication):
         if self.settings.value("notification", type=bool):
             self._send_notification(detection_results=results)
 
-        self._minimize_to_tray_or_exit(delay=self._EXIT_DELAY_SECONDS)
         self.tray.show_completion_icon()
+        if (
+            result_text
+            and not self.cli_mode
+            and self.settings.value("show-result", type=bool)
+        ):
+            languages = self.settings.value("language")
+            dialog = ResultDialog(
+                result_text,
+                words=structured_results[0].words if structured_results else None,
+                table=(
+                    getattr(structured_results[0], "table", None)
+                    if structured_results
+                    else None
+                ),
+                persian="fas" in languages,
+                source_image=cropped_screenshot,
+            )
+            choice = dialog.exec()
+            if choice == ResultDialog.CAPTURE_AGAIN:
+                self._show_windows(delay_screenshot=True)
+                return
+        self._minimize_to_tray_or_exit(delay=self._EXIT_DELAY_SECONDS)
 
     def _copy_to_clipboard(self, text: str) -> None:
         """Copy results to clipboard."""
@@ -442,6 +496,21 @@ class NormcapApp(QtWidgets.QApplication):
         self._add_update_checker()
         self._update_installed_languages()
 
+    def _register_global_shortcut(self) -> None:
+        """Reserve the OS-wide capture shortcut and open capture when it fires."""
+        if sys.platform != "win32":
+            return
+        shortcut = str(self.settings.value("shortcut") or "")
+        try:
+            self._global_shortcut = GlobalShortcut(shortcut)
+        except ValueError as error:
+            logger.warning("Global shortcut disabled: %s", error)
+            return
+        self._global_shortcut.activated.connect(
+            lambda: self._show_windows(delay_screenshot=True)
+        )
+        self._global_shortcut.register()
+
     def _update_installed_languages(self) -> None:
         self.installed_languages = ocr.tesseract.get_languages(
             tesseract_cmd=info.get_tesseract_bin_path(
@@ -491,6 +560,9 @@ class NormcapApp(QtWidgets.QApplication):
         if delay:
             QtCore.QTimer.singleShot(int(delay * 1000), self._exit_application)
             return
+
+        if self._global_shortcut is not None:
+            self._global_shortcut.unregister()
 
         if hasattr(self, "tray"):
             # Hide avoids having the icon dangling in system tray for a few seconds

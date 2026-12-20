@@ -88,6 +88,42 @@ class TessArgs:
 
 
 @dataclass
+class TableCell:
+    """A physical table cell in source-image coordinates and visual column order."""
+
+    row: int
+    column: int
+    left: int
+    top: int
+    width: int
+    height: int
+    row_span: int = 1
+    column_span: int = 1
+    text: str = ""
+    confidence: float = 0
+
+
+@dataclass
+class OcrTable:
+    """Keep cell geometry independent of whether its text was recognized."""
+
+    row_count: int
+    column_count: int
+    cells: list[TableCell]
+
+    def rows(self, *, rtl: bool = False) -> list[list[str]]:
+        rows = [[""] * self.column_count for _ in range(self.row_count)]
+        for cell in self.cells:
+            column = (
+                self.column_count - cell.column - cell.column_span
+                if rtl
+                else cell.column
+            )
+            rows[cell.row][column] = cell.text
+        return rows
+
+
+@dataclass
 class OcrResult:
     """Encapsulate recognized text and meta information."""
 
@@ -96,6 +132,7 @@ class OcrResult:
     image: QtGui.QImage
     transformer_scores: dict[Transformer, float] = field(default_factory=dict)
     parsed: list[str] = field(default_factory=list)  # Transformed result
+    table: OcrTable | None = None
 
     def _count_unique_sections(self, level: str) -> int:
         postfix = "_num"

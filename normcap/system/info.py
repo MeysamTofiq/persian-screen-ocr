@@ -201,9 +201,9 @@ def get_tessdata_path(config_directory: Path, is_packaged: bool) -> Path | None:
         return tessdata_path.resolve()
 
     if prefix := os.environ.get("TESSDATA_PREFIX", None):
-        tessdata_path = Path(prefix) / "tessdata"
-        if tessdata_path.is_dir() and list(tessdata_path.glob("*.traineddata")):
-            return tessdata_path.resolve()
+        for tessdata_path in (Path(prefix), Path(prefix) / "tessdata"):
+            if tessdata_path.is_dir() and list(tessdata_path.glob("*.traineddata")):
+                return tessdata_path.resolve()
 
     if sys.platform == "win32":
         logger.warning("Missing tessdata directory. (Is TESSDATA_PREFIX variable set?)")

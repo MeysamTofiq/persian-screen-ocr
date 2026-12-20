@@ -1,11 +1,12 @@
 """Start main application logic."""
 
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import NoReturn
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from normcap import argparser, environment
 from normcap import logger_config as logger_
@@ -39,7 +40,10 @@ def _init_normcap() -> QtWidgets.QApplication:
         environment.copy_traineddata_files(target_dir=tessdata_path)
 
     logger.debug("System info:\n%s", info.to_dict())
-    return NormcapApp(args=vars(args))
+    application = NormcapApp(args=vars(args))
+    if os.environ.get("LANGUAGE", "").split(":")[0].startswith("fa"):
+        application.setLayoutDirection(QtCore.Qt.LayoutDirection.RightToLeft)
+    return application
 
 
 def run() -> NoReturn:

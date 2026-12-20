@@ -2,6 +2,11 @@
 
 # NormCap
 
+**Persian community edition:** [راهنمای فارسی، Word و Excel](README.fa.md).
+This development branch adds an editable capture review, Google search, DOCX export
+and a draft table-to-XLSX workflow. It is based on NormCap by dynobo and retains
+the original GPL-3.0-or-later license. These additions are not an upstream release.
+
 **_OCR powered screen-capture tool to capture information instead of images. For Linux,
 macOS and Windows._**
 

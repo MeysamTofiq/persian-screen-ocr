@@ -275,6 +275,18 @@ class MenuButton(QtWidgets.QToolButton):
         postprocessing_group.setObjectName("postprocessing_group")
         postprocessing_group.setExclusive(False)
 
+        action = QtGui.QAction(_("Table / aligned text"), postprocessing_group)
+        action.setObjectName("table-mode")
+        action.setCheckable(True)
+        action.setChecked(bool(self.settings.value("table-mode", type=bool)))
+        menu.addAction(action)
+
+        action = QtGui.QAction(_("Review result / Word / Excel"), postprocessing_group)
+        action.setObjectName("show-result")
+        action.setCheckable(True)
+        action.setChecked(bool(self.settings.value("show-result", type=bool)))
+        menu.addAction(action)
+
         # L10N: Entry in main menu's 'Detection' section
         action = QtGui.QAction(_("Parse text"), postprocessing_group)
         action.setObjectName("parse-text")

@@ -42,6 +42,8 @@ def test_argparser_defaults_are_complete():
         "reset",
         "screenshot_handler",
         "show_introduction",
+        "show_result",
+        "table_mode",
         "tray",
         "update",
         "verbosity",
