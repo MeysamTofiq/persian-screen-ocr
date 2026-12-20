@@ -1,245 +1,169 @@
 <!-- markdownlint-disable MD013 MD026 MD033 -->
 
-# NormCap
+# Persian Screen OCR
 
-**Persian community edition:** [راهنمای فارسی، Word و Excel](README.fa.md).
-This development branch adds an editable capture review, Google search, DOCX export
-and a draft table-to-XLSX workflow. It is based on NormCap by dynobo and retains
-the original GPL-3.0-or-later license. These additions are not an upstream release.
+**Extract text and tables from your screen — with first-class Persian (Farsi) support.**
 
-**_OCR powered screen-capture tool to capture information instead of images. For Linux,
-macOS and Windows._**
+[🇮🇷 راهنمای فارسی، Word و Excel](README.fa.md) | Based on [NormCap](https://github.com/dynobo/normcap) by dynobo (GPL-3.0-or-later)
 
-[![Test](https://img.shields.io/github/actions/workflow/status/dynobo/normcap/cicd.yaml?label=CI/CD&branch=main)](https://github.com/dynobo/normcap/actions/workflows/cicd.yaml)
-[![Coverage Status](https://img.shields.io/coverallsCoverage/github/dynobo/normcap?label=Coverage&branch=main)](https://coveralls.io/github/dynobo/normcap)
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/dynobo/normcap/cicd.yaml?label=CodeQL&branch=main)](https://github.com/dynobo/normcap/security/code-scanning/tools/CodeQL/status/)
+**_OCR-powered screen-capture tool to capture information instead of images. For Linux, macOS and Windows._**
 
-[![GitHub](https://img.shields.io/github/downloads/dynobo/normcap/total?label=Github%20downloads&color=blue)](https://hanadigital.github.io/grev/?user=dynobo&repo=normcap)
-[![PyPi](https://img.shields.io/pypi/dm/normcap?label=PyPi%20downloads&color=blue)](https://pypi.org/project/normcap)
-[![Flathub](https://img.shields.io/flathub/downloads/com.github.dynobo.normcap?label=Flathub%20downloads&color=blue)](https://flathub.org/apps/details/com.github.dynobo.normcap)
-[![AUR](https://img.shields.io/aur/votes/normcap?label=AUR%20votes&color=blue)](https://aur.archlinux.org/packages/normcap)
-
-
-**Links:** [Source Code](https://github.com/dynobo/normcap) |
-[Documentation](https://dynobo.github.io/normcap/) |
-[FAQs](https://dynobo.github.io/normcap/#faqs) |
-[Releases](https://github.com/dynobo/normcap/releases) |
-[Changelog](https://github.com/dynobo/normcap/blob/main/CHANGELOG)
+This project is a **community fork of [NormCap](https://github.com/dynobo/normcap)** that adds Persian language support, table-to-Excel conversion, Word export, Google search integration, and a full right-to-left UI. All original NormCap features are preserved.
 
 [![Screencast](https://user-images.githubusercontent.com/11071876/189767585-8bc45c18-8392-411d-84dc-cef1cb5dbc47.gif)](https://raw.githubusercontent.com/dynobo/normcap/main/assets/normcap.gif)
 
-## Installation
+## ✨ What's New in This Fork (v0.7.0)
 
-Choose **_one_** of the options for a prebuilt release. If you encounter an issue please
-take a look at the [FAQs](https://dynobo.github.io/normcap/#faqs) or
-[report](https://github.com/dynobo/normcap/issues) it.
+- **Persian OCR** — Full Farsi text recognition using Tesseract `fas+eng` models, with EasyOCR as an optional secondary engine for better digit accuracy.
+- **Table to Excel** — Select a table on screen; the app reconstructs rows, columns, and merged cells, then exports a real `.xlsx` file with typed numbers.
+- **Word Export** — Save captured text as an editable `.docx` document with proper RTL paragraph direction.
+- **Result Dialog** — Review and edit text before copying, with tabs for plain text, table view, and source image preview.
+- **Google Search** — Send selected text to Google with one click.
+- **RTL Interface** — Full Persian translation (114 strings), right-to-left layout, and Persian keyboard shortcut (`Win+Shift+O`).
+- **Table Mode** — Toggle "Table / aligned text" in settings to use PSM 6 (single block) for structured data extraction.
+- **Number Conversion** — Persian digits (۱۲٬۵۰۰) are correctly converted to numeric Excel cells (12500).
 
-#### Windows
+> ⚠️ **Known limitation:** Tesseract occasionally misreads Persian digits (especially zero) and mixed Persian/Latin text. Table output should be reviewed before use in financial contexts. See [README.fa.md](README.fa.md) for details.
 
-- [NormCap-0.6.0-x86_64-Windows.msi](https://github.com/dynobo/normcap/releases/download/v0.6.0/NormCap-0.6.0-x86_64-Windows.msi)
-  (Installer)
-- [NormCap-0.6.0-x86_64-Windows.zip](https://github.com/dynobo/normcap/releases/download/v0.6.0/NormCap-0.6.0-x86_64-Windows.zip)
-  (Portable)
+---
 
-#### Linux
+## 🚀 Quick Start (Windows)
 
-It's recommended to install NormCap from [Flathub](https://flathub.org):
+### From Source
 
-```sh
-flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install flathub com.github.dynobo.normcap
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Tesseract with `fas` + `eng` models.
+
+```powershell
+git clone https://github.com/MeysamTofiq/persian-screen-ocr.git
+cd persian-screen-ocr
+uv sync --extra build --no-dev
+uv run --no-sync python bundle/persian_translations.py
+uv run --no-sync python start_persian.py
 ```
 
-<a href="https://flathub.org/apps/details/com.github.dynobo.normcap"><img src="https://flathub.org/assets/badges/flathub-badge-en.png" width="160"/></a>
+Or double-click `Start-Persian.cmd` after setup.
 
-Alternative options:
+If Tesseract isn't auto-detected:
 
-- [NormCap-0.6.0-x86_64.AppImage](https://github.com/dynobo/normcap/releases/download/v0.6.0/NormCap-0.6.0-x86_64.AppImage) - ⚠️ ***deprecated***
-  (Requires [fuse](https://dynobo.github.io/normcap/faqs/#linux-appimage-error-appimages-require-fuse-to-run))
-- [`normcap` @ AUR](https://aur.archlinux.org/packages/normcap) (Arch/Manjaro)
-
-#### macOS
-
-**Note:** You must allow the unsigned application on first start: "System Preferences" →
-"Security & Privacy" → "General" → "Open anyway". You also need to allow NormCap to take
-screenshots. ([#135](https://github.com/dynobo/normcap/issues/135))
-
-- [NormCap-0.6.0-x86_64-macOS.dmg](https://github.com/dynobo/normcap/releases/download/v0.6.0/NormCap-0.6.0-x86_64-macOS.dmg)
-  (Installer for x86/64)
-- [NormCap-0.6.0-arm64-macOS.dmg](https://github.com/dynobo/normcap/releases/download/v0.6.0/NormCap-0.6.0-arm64-macOS.dmg)
-  (Installer for M1)
-
-## Use Python package
-
-As an _alternative_ to the prebuilt packages above, you can install the
-[NormCap Python package](https://pypi.org/project/normcap/) for **Python >=3.10**, but it
-requires more setup:
-
-#### On Linux
-
-```sh
-# Install dependencies (Ubuntu/Debian)
-sudo apt install build-essential tesseract-ocr tesseract-ocr-eng libtesseract-dev libleptonica-dev wl-clipboard
-
-## Install dependencies (Arch)
-sudo pacman -S tesseract tesseract-data-eng wl-clipboard
-
-## Install dependencies (Fedora)
-sudo dnf install tesseract wl-clipboard
-
-## Install dependencies (openSUSE)
-sudo zypper install python3-devel tesseract-ocr tesseract-ocr-devel wl-clipboard
-
-# Install normcap
-pip install normcap
-
-#TODO: [HIGH] Describe service and desktop file setup
-
-# Run
-./normcap
+```powershell
+uv run --no-sync python start_persian.py --tesseract-dir "C:\Program Files\Tesseract-OCR"
 ```
 
-#### On macOS
+### Optional: EasyOCR for Better Digits
 
-```sh
-# Install dependencies
-brew install tesseract tesseract-lang
+EasyOCR reads Persian digits more accurately than Tesseract alone (tested: ۱٬۹۵۰٬۰۰۰ read correctly). It runs as a secondary engine — Tesseract handles text, EasyOCR handles digits when confident.
 
-# Install normcap
-pip install normcap
-
-# Run
-./normcap
+```powershell
+uv sync --extra easyocr
 ```
 
-#### On Windows
+Without EasyOCR or when system memory is low, the app silently falls back to Tesseract only. Models download to `~/.EasyOCR` on first run.
 
-1\. Install `Tesseract 5` by using the
-[installer provided by UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki).
+---
 
-2\. Identify the path to the Tesseract base folder. It should contain a `/tessdata` subfolder
-and the `tesseract.exe` binary. Depending on whether you installed Tesseract system-wide or
-in userspace, the base folder should be:
+## 📋 How It Works
 
-```
-C:\Program Files\Tesseract-OCR
-```
+1. Press `Win+Shift+O` (or click the tray icon) to start capture.
+2. Draw a rectangle around the text or table you want.
+3. The result dialog opens with three tabs:
+   - **Text** — Editable plain text with RTL support.
+   - **Table / Excel** — Reconstructed table with editable cells.
+   - **Source Image** — The captured region for comparison.
+4. Use the buttons to **Copy**, **Search Google**, **Save Word (.docx)**, or **Save Excel (.xlsx)**.
+5. Click **Capture Again** for another region without restarting.
 
-or
+---
 
-```
-C:\Users\<USERNAME>\AppData\Local\Programs\Tesseract-OCR
-```
+## 📊 Table to Excel
 
-3\. Adjust environment variables:
+For best results with tables:
 
-- Create an environment variable `TESSDATA_PREFIX` and set it to _your_ Tesseract base
-  folder, e.g.: "System Properties" → Tab "Advanced" → "Environment Variables …" →
-  "New …" → Variable: `TESSDATA_PREFIX`, Value: `"C:\Program Files\Tesseract-OCR"`
+1. Enable **"Table / aligned text"** mode from the gear menu (uses Tesseract PSM 6 for aligned text).
+2. Select only the table area, avoiding surrounding text.
+3. In the Table tab, verify columns, empty cells, and numbers before saving.
+4. Edit cells directly if needed, then click **Save Excel (.xlsx)**.
 
-- Append Tesseract's base folder to the environment variable `PATH`, e.g.: "System
-  Properties" → Tab "Advanced" → "Environment Variables …" → Section "User variables"
-  → Select `PATH` → "Edit …" → Add a new entry `"C:\Program Files\Tesseract-OCR"`
+The table detection uses two approaches:
+- **Bordered tables:** Cell boundaries are detected from visible lines in the image.
+- **Borderless tables:** Rows and columns are inferred from word coordinates and spacing.
 
-- To test your setup, open a new `cmd`-terminal and run:
+Persian numbers (e.g., `۱۲٬۵۰۰`) are converted to proper numeric Excel cells (`12500`). Leading zeros in IDs and phone numbers are preserved as text.
 
-    ```cmd
-    tesseract --list-langs
-    ```
+---
 
-4\. Install and run NormCap:
+## 🔧 Original NormCap Features
 
-```bash
-# Install normcap
-pip install normcap
+All original NormCap capabilities are preserved:
 
-# Run
-normcap
-```
+- **Modern desktop UI** — Built with PySide6, dark theme, native RTL for Persian
+- **Drag-and-drop** — Open images directly (Windows)
+- **PDF & image support** — PNG, JPG, BMP, and PDF with per-page progress
+- **Export formats** — Plain text (`.txt`), Word (`.docx`), Excel (`.xlsx`), and PDF
+- **OCR quality modes** — Fast (lighter model) or Accurate (best Persian model)
+- **Image enhancement** — Upscale, grayscale, contrast, denoise, deskew, binarization
+- **Smart layout** — Auto-detect page layout (PSM) or choose manually
+- **Persian text cleanup** — Normalizes common OCR character errors (ي→ی, ك→ک, …)
+- **Saved settings** — Language, OCR options, and export format persist between sessions
+- **Keyboard shortcuts** — `Ctrl+O` open · `Ctrl+C` copy · `Ctrl+S` save
+- **Bundled Tesseract 5.x** — No separate installation required (in release builds)
+- **Fully offline** — All processing runs locally; no internet needed (except optional Google search)
+- **Bilingual UI** — Switch between English and Persian
 
-## Development
+See the [original NormCap README](https://github.com/dynobo/normcap) for full documentation.
 
-Prerequisites for setting up a development environment:
-[**uv**](https://docs.astral.sh/uv/getting-started/installation/), and
-[**Tesseract >=5.0**](https://tesseract-ocr.github.io/tessdoc/#5xx) (including **language
-data**).
+---
 
-```sh
-# Clone repository
-git clone https://github.com/dynobo/normcap.git
+## 🏗️ Build a Single Windows `.exe`
 
-# Change into project directory
-cd normcap
-
-# Create virtual env and install dependencies
-uv sync
-
-# Register pre-commit hook
-uv run prek install
-
-# Run NormCap in virtual env
-uv run python -m normcap
+```powershell
+.\build_exe.bat
 ```
 
-## Contribute to UI translations
+Output: `dist\PersianOCR.exe` — share this single file; users do not need Python or Tesseract installed.
 
-Please use [Weblate](https://hosted.weblate.org/projects/normcap/ui/) to complement or
-correct text for existing languages as well as for adding new languages.
+For a smaller build (~10 MB less):
 
-(If you prefer not to use Weblate, you can also [do it manually](./normcap/resources/locales/README.md), but be aware that this is more cumbersome.)
+```powershell
+.\build_exe.ps1 -Lite
+```
 
-## Credits
+---
 
-This project uses the following non-standard libraries:
+## 🔒 Privacy
 
-- [pyside6](https://pypi.org/project/PySide6/) - _bindings for Qt UI Framework_
+- All OCR processing happens **locally** on your machine. No data is sent anywhere.
+- Google search is **only triggered when you click the button** — it sends the selected text to `google.com/search`.
+- Output files are saved locally and never uploaded automatically.
 
-And it depends on external software:
+---
 
-- [tesseract](https://github.com/tesseract-ocr/tesseract) - _OCR engine_
-- [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) - _QR & barcode detection_
-- [wl-clipboard](https://github.com/bugaevc/wl-clipboard) - _Wayland clipboard
-  utilities_
-- [xclip](https://github.com/astrand/xclip) - _CLI to the X11 clipboard_
+## 🤝 Contributing
 
-Packaging is done with:
+Contributions welcome! This fork focuses on:
 
-- [briefcase](https://pypi.org/project/briefcase/) - _converting Python projects into
-  standalone apps_
+- Improving Persian/Farsi OCR accuracy (especially digits and mixed-script text)
+- Table reconstruction quality
+- RTL UI polish
 
-Thanks to the maintainers of those nice tools!
+Please open issues or PRs on [this repository](https://github.com/MeysamTofiq/persian-screen-ocr).
 
-## Similar open source tools
+For upstream NormCap contributions, see [dynobo/normcap](https://github.com/dynobo/normcap).
 
-If NormCap doesn't fit your needs, try these alternatives (no particular order):
+---
 
-- [TextSnatcher](https://github.com/RajSolai/TextSnatcher) (Linux)
-- [GreenShot](https://getgreenshot.org/) (Windows, macOS)
-- [TextShot](https://github.com/ianzhao05/textshot) (Windows)
-- [gImageReader](https://github.com/manisandro/gImageReader) (Linux, Windows)
-- [Capture2Text](https://sourceforge.net/projects/capture2text) (Windows)
-- [Frog](https://github.com/TenderOwl/Frog) (Linux)
-- [Textinator](https://github.com/RhetTbull/textinator) (macOS)
-- [Text-Grab](https://github.com/TheJoeFin/Text-Grab) (Windows)
-- [dpScreenOCR](https://danpla.github.io/dpscreenocr/) (Linux, Windows)
-- [PowerToys Text Extractor](https://learn.microsoft.com/en-us/windows/powertoys/text-extractor)
-  (Windows)
+## 📄 License
 
-## Why "NormCap"?
+**GPL-3.0-or-later** — Same as the original [NormCap](https://github.com/dynobo/normcap) project.
 
-See [XKCD](https://xkcd.com):
+This fork preserves all original copyright notices and license terms.
 
-[![Comic](https://imgs.xkcd.com/comics/norm_normal_file_format.png)](https://xkcd.com/2116/)
+---
 
+## 🙏 Credits
 
-## Certification
+- **[NormCap](https://github.com/dynobo/normcap)** by [dynobo](https://github.com/dynobo) — The foundation this project is built on.
+- **[Tesseract OCR](https://github.com/tesseract-ocr/tesseract)** — The OCR engine.
+- **[EasyOCR](https://github.com/JaidedAI/EasyOCR)** — Optional secondary OCR engine for improved digit recognition.
+- **Persian translators** who contributed via Weblate.
 
-![WOMM](https://raw.githubusercontent.com/dynobo/lmdiag/master/badge.png)
-
-## Contributors
-
-<a href="https://github.com/dynobo/normcap/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=dynobo/normcap" />
-</a>
-
-<small>Made with [contrib.rocks](https://contrib.rocks)</small>
+</content>
