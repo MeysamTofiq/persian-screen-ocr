@@ -42,6 +42,94 @@ Days: TypeAlias = int
 Seconds: TypeAlias = float
 
 
+class OcrWorker(QtCore.QThread):
+    """Run OCR detection in a background thread to keep the UI responsive."""
+
+    finished = QtCore.Signal(list, list)  # results, structured_results
+    failed = QtCore.Signal(str)  # error message
+
+    def __init__(
+        self,
+        image: QtGui.QImage,
+        tesseract_bin_path: str,
+        tessdata_path: str,
+        language: list[str],
+        detect_mode: DetectionMode,
+        parse_text: bool,
+        psm: PSM,
+        table_mode: bool,
+        parent: QtCore.QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._image = image
+        self._tesseract_bin_path = tesseract_bin_path
+        self._tessdata_path = tessdata_path
+        self._language = language
+        self._detect_mode = detect_mode
+        self._parse_text = parse_text
+        self._psm = psm
+        self._table_mode = table_mode
+
+    def run(self) -> None:
+        try:
+            structured_results: list[Any] = []
+            results = detector.detect(
+                image=self._image,
+                tesseract_bin_path=self._tesseract_bin_path,
+                tessdata_path=self._tessdata_path,
+                language=self._language,
+                detect_mode=self._detect_mode,
+                parse_text=self._parse_text,
+                on_ocr_result=structured_results.append,
+                page_segmentation_mode=self._psm,
+                table_mode=self._table_mode,
+            )
+            self.finished.emit(results, structured_results)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class ProcessingOverlay(QtWidgets.QWidget):
+    """Small translucent overlay near the system tray showing progress."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowFlags(
+            QtCore.Qt.WindowType.FramelessWindowHint
+            | QtCore.Qt.WindowType.WindowStaysOnTopHint
+            | QtCore.Qt.WindowType.Tool
+        )
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedSize(220, 50)
+
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(12, 8, 12, 8)
+
+        self._spinner = QtWidgets.QProgressBar()
+        self._spinner.setRange(0, 0)  # indeterminate
+        self._spinner.setFixedWidth(30)
+        self._spinner.setFixedHeight(30)
+        layout.addWidget(self._spinner)
+
+        self._label = QtWidgets.QLabel("\u062f\u0631 \u062d\u0627\u0644 \u067e\u0631\u062f\u0627\u0632\u0634...")
+        self._label.setStyleSheet("color: white; font-size: 13px; font-weight: bold;")
+        layout.addWidget(self._label)
+
+        self.setStyleSheet(
+            "ProcessingOverlay { background-color: rgba(30, 30, 30, 200); "
+            "border-radius: 10px; }"
+        )
+
+    def show_near_tray(self) -> None:
+        screen = QtWidgets.QApplication.primaryScreen()
+        if screen:
+            geo = screen.availableGeometry()
+            x = geo.right() - self.width() - 10
+            y = geo.top() + 10
+            self.move(x, y)
+        self.show()
+
+
 class Communicate(QtCore.QObject):
     """Application's communication bus."""
 
@@ -343,7 +431,7 @@ class NormcapApp(QtWidgets.QApplication):
             self._minimize_to_tray_or_exit(delay=0)
 
     def _process_capture(self, rect: Rect, screen_idx: int) -> None:
-        """Crop screenshot, perform content recognition on it and process result."""
+        """Crop screenshot and start OCR in a background thread."""
         cropped_screenshot = utils.crop_image(
             image=self.display_screens[screen_idx].screenshot, rect=rect
         )
@@ -369,22 +457,43 @@ class NormcapApp(QtWidgets.QApplication):
         if bool(self.settings.value("detect-text", type=bool)):
             detection_mode |= DetectionMode.TESSERACT
 
-        structured_results = []
-        results = detector.detect(
+        table_mode = bool(self.settings.value("table-mode", type=bool))
+        psm = PSM.SINGLE_BLOCK if table_mode else PSM.AUTO
+
+        # Show processing overlay near system tray
+        self._processing_overlay = ProcessingOverlay()
+        self._processing_overlay.show_near_tray()
+
+        # Run OCR in background thread to keep UI responsive
+        self._ocr_worker = OcrWorker(
             image=cropped_screenshot,
-            tesseract_bin_path=tesseract_bin_path,
-            tessdata_path=tessdata_path,
+            tesseract_bin_path=str(tesseract_bin_path),
+            tessdata_path=str(tessdata_path),
             language=self.settings.value("language"),
             detect_mode=detection_mode,
             parse_text=bool(self.settings.value("parse-text", type=bool)),
-            on_ocr_result=structured_results.append,
-            page_segmentation_mode=(
-                PSM.SINGLE_BLOCK
-                if self.settings.value("table-mode", type=bool)
-                else PSM.AUTO
-            ),
-            table_mode=bool(self.settings.value("table-mode", type=bool)),
+            psm=psm,
+            table_mode=table_mode,
         )
+        self._ocr_worker.finished.connect(
+            lambda results, structured: self._on_ocr_finished(
+                results, structured, cropped_screenshot
+            )
+        )
+        self._ocr_worker.failed.connect(self._on_ocr_failed)
+        self._ocr_worker.start()
+
+    @QtCore.Slot(list, list, QtGui.QImage)
+    def _on_ocr_finished(
+        self,
+        results: list[DetectionResult],
+        structured_results: list[Any],
+        cropped_screenshot: QtGui.QImage,
+    ) -> None:
+        """Handle OCR results from the background worker."""
+        if hasattr(self, "_processing_overlay"):
+            self._processing_overlay.close()
+            self._processing_overlay.deleteLater()
 
         result_text = os.linesep.join(r.text for r in results)
 
@@ -421,6 +530,14 @@ class NormcapApp(QtWidgets.QApplication):
                 self._show_windows(delay_screenshot=True)
                 return
         self._minimize_to_tray_or_exit(delay=self._EXIT_DELAY_SECONDS)
+
+    @QtCore.Slot(str)
+    def _on_ocr_failed(self, error_msg: str) -> None:
+        """Handle OCR failure from the background worker."""
+        if hasattr(self, "_processing_overlay"):
+            self._processing_overlay.close()
+            self._processing_overlay.deleteLater()
+        raise RuntimeError(f"OCR failed: {error_msg}")
 
     def _copy_to_clipboard(self, text: str) -> None:
         """Copy results to clipboard."""

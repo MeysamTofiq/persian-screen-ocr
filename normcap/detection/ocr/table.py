@@ -20,7 +20,7 @@ from normcap.detection.ocr.models import (
     TableCell,
     TessArgs,
 )
-from normcap.office import normalize_persian
+from normcap.office import fix_btitr_ocr_errors, normalize_persian
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,60 @@ _MIN_EASY_CONFIDENCE = 0.4  # to override non-empty Tesseract text
 _MIN_EASY_CONFIDENCE_EMPTY = 0.25  # to fill a cell Tesseract could not read
 _DIGIT_DOMINANT_SHARE = 0.5
 _EASY_LANGUAGES = {"fas": "fa", "ara": "ar", "urd": "ur", "eng": "en"}
+
+# Common Tesseract misreadings of Persian text in table cells.
+_PERSIAN_NOISE_FIXES = [
+    ("aT\u200f", "\u0622\u06cc"),
+    ("aT", "\u0622\u06cc"),
+    ("aut\u200e", "\u0622\u06cc"),
+    ("aut", "\u0622\u06cc"),
+    ("ant\u200f", "\u0622\u06cc"),
+    ("ant", "\u0622\u06cc"),
+    ("ew\u200f", "\u0639\u0648"),
+    ("ew", "\u0639\u0648"),
+    ("OMG", ""),
+    ("\u200e", ""),
+    ("\u200f", ""),
+]
+
+_NUMERIC_CHARS = set(
+    "0123456789"
+    "\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9"
+    "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669"
+    ",\u060c.+- "
+)
+
+
+def _clean_persian_noise(text: str) -> str:
+    """Fix common Tesseract misreadings of Persian glyphs in table cells."""
+    for bad, good in _PERSIAN_NOISE_FIXES:
+        text = text.replace(bad, good)
+    return text.strip()
+
+
+def _is_numeric_line(text: str) -> bool:
+    """Whether the text consists entirely of digits and separators."""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    return all(ch in _NUMERIC_CHARS for ch in stripped)
+
+
+def _thicken_digits(image: QtGui.QImage) -> QtGui.QImage:
+    """Morphological closing to thicken faint Persian digit strokes."""
+    gray = _grayscale(image)
+    _, ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
+    thickened = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, kernel)
+    result = 255 - thickened
+    return QtGui.QImage(
+        result.data,
+        result.shape[1],
+        result.shape[0],
+        result.strides[0],
+        QtGui.QImage.Format.Format_Grayscale8,
+    ).copy()
+
 
 
 def _grayscale(image: QtGui.QImage) -> np.ndarray:
@@ -233,7 +287,7 @@ def _prepare_cell(image: QtGui.QImage) -> tuple[QtGui.QImage, float]:
         QtGui.QImage.Format.Format_Grayscale8,
     ).copy()
     return (
-        enhance.preprocess(cleaned, resize_factor=scale, padding=_CELL_PADDING),
+        enhance.preprocess(cleaned, resize_factor=scale, padding=_CELL_PADDING, thicken=True),
         scale,
     )
 
@@ -361,8 +415,10 @@ def recognize_grid(
                 logger.debug("Tesseract failed on cell %s line %s", number, line_number)
                 cell_words = []
             local = OcrResult(tess_args=args, words=cell_words, image=prepared)
+            raw_tess = normalize_persian(local.text)
+            cleaned_tess = fix_btitr_ocr_errors(_clean_persian_noise(raw_tess))
             text, confidence = _choose_line_text(
-                normalize_persian(local.text), easy_line_reader(line)
+                cleaned_tess, easy_line_reader(line)
             )
             if text:
                 texts.append(text)

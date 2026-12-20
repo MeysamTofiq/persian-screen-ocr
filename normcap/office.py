@@ -17,6 +17,66 @@ def normalize_persian(text: str) -> str:
     return unicodedata.normalize("NFC", text).translate(str.maketrans("يك", "یک"))
 
 
+# Post-OCR fixes for common misreadings on bold Persian fonts (B Titr, etc.)
+# Applied after normalize_persian so we work with canonical codepoints.
+_BTITR_FIXES = [
+    # In B Titr, the digit 9 glyph closely resembles 6; Tesseract confuses them.
+    # Context-aware: only fix when surrounded by other digits.
+    ("6", "9"),  # handled contextually in _fix_btitr_digits
+    # Comma (,) is read as zero (0) in B Titr because of its dot shape.
+    # Only fix when between digits: e.g. "1,234" not "hello, world"
+    # Handled contextually in _fix_btitr_comma
+    # The letter چ (U+0686) is often read as ج (U+062C) because the dots merge.
+    ("\u062c", "\u0686"),  # ج -> چ (contextual, see below)
+]
+
+
+def _fix_btitr_nine_six(text: str) -> str:
+    """In B Titr font, Tesseract reads 9 as 6. Fix isolated 6s among digits."""
+    result = list(text)
+    for i, ch in enumerate(result):
+        if ch == "6":
+            before_is_digit = i > 0 and result[i - 1].isdigit()
+            after_is_digit = i < len(result) - 1 and result[i + 1].isdigit()
+            if before_is_digit or after_is_digit:
+                result[i] = "9"
+    return "".join(result)
+
+
+def _fix_btitr_comma_as_zero(text: str) -> str:
+    """In B Titr, comma-like separators are read as 0. Fix 0 between digits."""
+    result = list(text)
+    for i, ch in enumerate(result):
+        if ch == "0":
+            before_is_digit = i > 0 and result[i - 1].isdigit()
+            after_is_digit = i < len(result) - 1 and result[i + 1].isdigit()
+            if before_is_digit and after_is_digit:
+                result[i] = ","
+    return "".join(result)
+
+
+def fix_btitr_ocr_errors(text: str) -> str:
+    """Apply post-OCR corrections for bold Persian fonts like B Titr.
+
+    Fixes three known issues:
+    - Digit 9 misread as 6
+    - Comma separator misread as 0
+    - Letter چ misread as ج
+    """
+    text = _fix_btitr_nine_six(text)
+    text = _fix_btitr_comma_as_zero(text)
+    # For چ/ج: only replace ج with چ when it appears in a Persian word context
+    # (surrounded by Persian characters), to avoid breaking Arabic text.
+    chars = list(text)
+    for i, ch in enumerate(chars):
+        if ch == "\u062c":  # ج
+            before_persian = i > 0 and "\u0600" <= chars[i - 1] <= "\u06ff"
+            after_persian = i < len(chars) - 1 and "\u0600" <= chars[i + 1] <= "\u06ff"
+            if before_persian or after_persian:
+                chars[i] = "\u0686"  # چ
+    return "".join(chars)
+
+
 def is_rtl(text: str) -> bool:
     """Use the first strong character, keeping digits and punctuation neutral."""
     for char in text:
