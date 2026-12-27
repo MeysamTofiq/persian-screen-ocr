@@ -1,5 +1,6 @@
 """Extract usable PDF text and page images without sending good text to OCR."""
 
+import re
 import statistics
 from dataclasses import dataclass
 from importlib import import_module
@@ -28,6 +29,16 @@ class _GridPage(_TextPage, Protocol):
     def get_text_bounded(
         self, left: float, bottom: float, right: float, top: float, /
     ) -> str: ...
+
+
+class GridSource(Protocol):
+    """Subset of an optional PDFium page needed for numeric extraction."""
+
+    def get_height(self) -> float: ...
+
+    def get_rotation(self) -> int: ...
+
+    def get_textpage(self) -> _GridPage: ...
 
 
 @dataclass
@@ -447,6 +458,55 @@ def load_pdfium() -> ModuleType:
         raise RuntimeError(
             "PDF support is not installed. Install the optional 'pdf' dependency."
         ) from error
+
+
+def _bounded_number(raw: str) -> str | None:
+    # Some PDF writers wrap the last digit of a grouped amount onto its own line.
+    # Never concatenate two complete numbers from a multi-line text box.
+    lines = raw.strip().splitlines()
+    if not lines:
+        return None
+    value = "".join(lines)
+    if len(lines) > 1 and not (
+        len(lines) == 2  # noqa: PLR2004
+        and re.search(r",\d{1,2}$", lines[0])
+        and re.fullmatch(r"\d{1,3}(,\d{3})+", value)
+    ):
+        return None
+    if not re.fullmatch(
+        r"[+-]?(?:\d{1,3}(?:[,٬]\d{3})+|\d+)(?:[.\u066b]\d+)?[%٪]?", value
+    ):
+        return None
+    return value
+
+
+def grid_rows_with_numbers(
+    grid: OcrTable, text_page: _GridPage, page_height: float, scale: float
+) -> list[list[str]]:
+    """Reuse intact numeric runs in a PDF whose prose required OCR."""
+    rows = grid.rows(rtl=True)
+    numbers = []
+    for cell in grid.cells:
+        if cell.row_span != 1 or cell.column_span != 1:
+            continue
+        raw = text_page.get_text_bounded(
+            cell.left / scale,
+            page_height - (cell.top + cell.height) / scale,
+            (cell.left + cell.width) / scale,
+            page_height - cell.top / scale,
+        )
+        number = _bounded_number(raw)
+        if number is not None:
+            numbers.append((cell.row, grid.column_count - 1 - cell.column, number))
+    # Require repeated evidence of well-formed amounts; a corrupted text layer
+    # may contain isolated digits that are actually parts of Persian words.
+    if (
+        sum("," in value or "٬" in value for _, _, value in numbers)
+        >= _PDF_OCR_MIN_ROW_VALUES
+    ):
+        for row, column, value in numbers:
+            rows[row][column] = value
+    return rows
 
 
 def extract_page(

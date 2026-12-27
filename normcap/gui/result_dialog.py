@@ -75,6 +75,8 @@ class ResultDialog(QtWidgets.QDialog):
             else table_from_words(words or [], rtl=rtl)
         )
         self._fill_table(rows or [[line] for line in text.splitlines()] or [[""]])
+        if table is not None:
+            self._mark_uncertain(table, rtl=rtl)
 
         table_page = self._create_table_page()
         self.tabs = QtWidgets.QTabWidget()
@@ -89,6 +91,18 @@ class ResultDialog(QtWidgets.QDialog):
             scroll.setWidgetResizable(True)
             self.tabs.addTab(scroll, _("Source image"))
         self._create_layout()
+
+    def _mark_uncertain(self, table: OcrTable, *, rtl: bool) -> None:
+        for cell in table.cells:
+            column = (
+                table.column_count - cell.column - cell.column_span
+                if rtl
+                else cell.column
+            )
+            item = self.table.item(cell.row, column)
+            if item and cell.confidence < 70:  # noqa: PLR2004
+                item.setBackground(QtGui.QColor("#ffe59b"))
+                item.setToolTip(_("Check this value against the source image."))
 
     def _align_paragraphs(self) -> None:
         # Leave ordinary blocks on Qt's automatic direction so that editing,
@@ -228,7 +242,14 @@ class ResultDialog(QtWidgets.QDialog):
         )
 
     def _reverse_columns(self) -> None:
-        self._fill_table([row[::-1] for row in self.table_rows()])
+        for row in range(self.table.rowCount()):
+            items = [
+                self.table.takeItem(row, col) for col in range(self.table.columnCount())
+            ]
+            for col, item in enumerate(reversed(items)):
+                if item is not None:
+                    self.table.setItem(row, col, item)
+        self.table.resizeColumnsToContents()
 
     def _copy(self) -> None:
         text = self.editor.toPlainText()

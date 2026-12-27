@@ -17,13 +17,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tesseract", type=Path, required=True)
-    parser.add_argument("--font", default="Vazirmatn.ttf")
+    parser.add_argument("--font", type=Path)
     parser.add_argument("--font-size", type=int, default=22)
     parser.add_argument("--latin-digits", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     app = QtWidgets.QApplication([])
-    font_path = Path("C:/Windows/Fonts") / args.font
+    font_path = (
+        Path("C:/Windows/Fonts") / args.font
+        if args.font
+        else Path(__file__).resolve().parents[1]
+        / "normcap/resources/fonts/Vazirmatn-Regular.ttf"
+    )
     font_id = QtGui.QFontDatabase.addApplicationFont(str(font_path))
     if font_id < 0:
         raise RuntimeError(f"Cannot load test font: {font_path}")
@@ -84,6 +89,8 @@ def main() -> None:
     sheet = load_workbook(args.output / "captured-table.xlsx").active
     assert sheet["B2"].value == 2, sheet["B2"].value
     assert sheet["C2"].value == 12500, sheet["C2"].value
+    assert sheet["B3"].value == 3, sheet["B3"].value
+    assert sheet["C3"].value == 40000, sheet["C3"].value
     dialog.close()
 
 

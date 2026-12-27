@@ -1,6 +1,7 @@
 """Read ruled tables locally, finding the grid before recognizing cell text."""
 
 import logging
+import re
 import statistics
 import subprocess
 import sys
@@ -11,7 +12,13 @@ import cv2
 import numpy as np
 from PySide6 import QtGui
 
-from normcap.detection.ocr import easyocr_engine, enhance, tesseract
+from normcap.detection.ocr import (
+    bold_numbers,
+    easyocr_engine,
+    enhance,
+    persian_digits,
+    tesseract,
+)
 from normcap.detection.ocr.models import (
     OEM,
     PSM,
@@ -20,7 +27,7 @@ from normcap.detection.ocr.models import (
     TableCell,
     TessArgs,
 )
-from normcap.office import normalize_persian
+from normcap.office import is_rtl, normalize_persian
 
 logger = logging.getLogger(__name__)
 
@@ -47,20 +54,7 @@ _MIN_EASY_CONFIDENCE_EMPTY = 0.25  # to fill a cell Tesseract could not read
 _DIGIT_DOMINANT_SHARE = 0.5
 _EASY_LANGUAGES = {"fas": "fa", "ara": "ar", "urd": "ur", "eng": "en"}
 
-# Common Tesseract misreadings of Persian text in table cells.
-_PERSIAN_NOISE_FIXES = [
-    ("aT\u200f", "\u0622\u06cc"),
-    ("aT", "\u0622\u06cc"),
-    ("aut\u200e", "\u0622\u06cc"),
-    ("aut", "\u0622\u06cc"),
-    ("ant\u200f", "\u0622\u06cc"),
-    ("ant", "\u0622\u06cc"),
-    ("ew\u200f", "\u0639\u0648"),
-    ("ew", "\u0639\u0648"),
-    ("OMG", ""),
-    ("\u200e", ""),
-    ("\u200f", ""),
-]
+_DIRECTION_MARKS = str.maketrans("", "", "\u200e\u200f")
 
 _NUMERIC_CHARS = set(
     "0123456789"
@@ -71,10 +65,8 @@ _NUMERIC_CHARS = set(
 
 
 def _clean_persian_noise(text: str) -> str:
-    """Fix common Tesseract misreadings of Persian glyphs in table cells."""
-    for bad, good in _PERSIAN_NOISE_FIXES:
-        text = text.replace(bad, good)
-    return text.strip()
+    """Strip layout marks without replacing substrings in Latin product codes."""
+    return text.translate(_DIRECTION_MARKS).strip()
 
 
 def _is_numeric_line(text: str) -> bool:
@@ -371,6 +363,142 @@ def _easy_languages(language: str) -> list[str]:
     return codes[:1] or ["en"]
 
 
+def _weak_latin_in_prose(words: list[dict]) -> bool:
+    latin = [w for w in words if re.search("[a-zA-Z]", w["text"])]
+    return (
+        bool(latin)
+        and any(is_rtl(w["text"]) for w in words)
+        and all(
+            w["conf"] < 50  # noqa: PLR2004
+            and re.fullmatch(r"[A-Za-z]{1,3}", _clean_persian_noise(w["text"]))
+            for w in latin
+        )
+    )
+
+
+def _same_digits(words: list[dict], alternate: list[dict]) -> bool:
+    def numbers(items: list[dict]) -> list[str]:
+        return [
+            n
+            for w in sorted(items, key=lambda w: w["left"])
+            for n in re.findall(r"\d+", w["text"])
+        ]
+
+    return numbers(words) == numbers(alternate)
+
+
+def _read_cell_words(
+    prepared: QtGui.QImage, cmd: PathLike, args: TessArgs, *, header: bool
+) -> list[dict]:
+    options = [*args.as_list(), "-c", "textord_noise_rejrows=0"]
+    words = tesseract.perform_ocr(cmd, prepared, options)
+    if "fas" not in args.lang.split("+"):
+        return words
+    confidence = min((w["conf"] for w in words), default=0)
+    weak_latin = _weak_latin_in_prose(words)
+    retry_header = header and confidence < 70  # noqa: PLR2004
+    if (retry_header or weak_latin) and "eng" in args.lang.split("+"):
+        single = TessArgs(args.tessdata_path, "fas", args.oem, args.psm)
+        try:
+            alternate = tesseract.perform_ocr(
+                cmd, prepared, [*single.as_list(), "-c", "textord_noise_rejrows=0"]
+            )
+        except subprocess.CalledProcessError:
+            logger.warning(
+                "Keeping original cell after OCR retry failed", exc_info=True
+            )
+            return words
+        if (
+            alternate
+            and _same_digits(words, alternate)
+            and (
+                (
+                    retry_header
+                    and min(w["conf"] for w in alternate) > max(40, confidence)
+                )
+                or (
+                    weak_latin
+                    and len(alternate) == len(words)
+                    and all(w["conf"] >= 25 for w in alternate)  # noqa: PLR2004
+                    and sum(is_rtl(w["text"]) for w in alternate)
+                    > sum(is_rtl(w["text"]) for w in words)
+                )
+            )
+        ):
+            words = alternate
+    for word in words:
+        word["text"] = persian_digits.recover(prepared, word)
+    return words
+
+
+def _retry_header(
+    crop: QtGui.QImage, cmd: PathLike, args: TessArgs
+) -> tuple[str, float] | None:
+    gray = _grayscale(crop)
+    large = cv2.resize(gray, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    view = QtGui.QImage(
+        large.data,
+        large.shape[1],
+        large.shape[0],
+        large.strides[0],
+        QtGui.QImage.Format.Format_Grayscale8,
+    )
+    single = TessArgs(args.tessdata_path, "fas", args.oem, PSM.SINGLE_LINE)
+    try:
+        words = tesseract.perform_ocr(
+            cmd, view, [*single.as_list(), "-c", "textord_noise_rejrows=0"]
+        )
+    except subprocess.CalledProcessError:
+        logger.warning("Header recheck failed", exc_info=True)
+        return None
+    if not words:
+        return None
+    text = normalize_persian(" ".join(w["text"] for w in words))
+    return (text, min(w["conf"] for w in words)) if is_rtl(text) else None
+
+
+def _check_bold_columns(image: QtGui.QImage, grid: OcrTable) -> None:
+    for column in range(grid.column_count):
+        cells = [cell for cell in grid.cells if cell.column == column]
+        if not cells:
+            continue
+        header = cells[0].text
+        short_label = "خودرو" in header
+        price = "قیمت" in header or "مبلغ" in header
+        if not short_label and not any(
+            key in header for key in ("کد", "قیمت", "مبلغ", "شناسه")
+        ):
+            continue
+        for cell in cells[1:]:
+            if re.search(r"[A-Za-z]", cell.text) and (
+                (not price and cell.confidence >= 85)  # noqa: PLR2004
+                or re.fullmatch(r"[A-Za-z]+[-_]?\d+[A-Za-z0-9_-]*", cell.text)
+            ):
+                continue
+            crop = image.copy(cell.left, cell.top, cell.width, cell.height)
+            candidate = bold_numbers.read_cell(
+                _grayscale(crop), short_label=short_label
+            )
+            if price and candidate and "," not in candidate:
+                continue
+            if candidate and candidate != cell.text:
+                # Keep this reading visibly flagged for review; Tesseract disagreed.
+                cell.text = candidate
+                cell.confidence = 0
+
+
+def _recheck_persian_grid(
+    image: QtGui.QImage, grid: OcrTable, cmd: PathLike, args: TessArgs
+) -> None:
+    for cell in grid.cells:
+        if cell.row == 0 and cell.confidence < 40:  # noqa: PLR2004
+            crop = image.copy(cell.left, cell.top, cell.width, cell.height)
+            alternative = _retry_header(crop, cmd, args)
+            if alternative and alternative[1] >= 70:  # noqa: PLR2004
+                cell.text, cell.confidence = alternative
+    _check_bold_columns(image, grid)
+
+
 def recognize_grid(
     image: QtGui.QImage,
     grid: OcrTable,
@@ -411,8 +539,8 @@ def recognize_grid(
             line = crop.copy(left, top, width, height)
             prepared, scale = _prepare_cell(line)
             try:
-                cell_words = tesseract.perform_ocr(
-                    tesseract_bin_path, prepared, args.as_list()
+                cell_words = _read_cell_words(
+                    prepared, tesseract_bin_path, args, header=cell.row == 0
                 )
             except subprocess.CalledProcessError:
                 # Tesseract rejects some tiny or noisy line crops; keep the cell.
@@ -443,6 +571,8 @@ def recognize_grid(
         cell.text = " ".join(texts)
         cell.confidence = sum(confidences) / len(confidences) if confidences else 0
     rtl = any(lang in {"fas", "ara", "heb"} for lang in language.split("+"))
+    if "fas" in language.split("+"):
+        _recheck_persian_grid(image, grid, tesseract_bin_path, args)
     text = "\n".join("\t".join(row) for row in grid.rows(rtl=rtl))
     return OcrResult(
         tess_args=args, words=words, image=image, parsed=[text], table=grid

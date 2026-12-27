@@ -12,7 +12,7 @@ from typing import Any, TypeAlias
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from normcap import app_id, clipboard, notification, screenshot
-from normcap.detection import detector, ocr, pdf
+from normcap.detection import detector, ocr, pdf, pdf_columns
 from normcap.detection.models import DetectionMode, DetectionResult
 from normcap.detection.ocr.models import PSM
 from normcap.gui import (
@@ -164,6 +164,55 @@ class PdfExcelWorker(QtCore.QThread):
         self._tessdata_path = tessdata_path
         self._language = language
 
+    def _scan_page(
+        self, image: QtGui.QImage, page: pdf.GridSource, scale: float
+    ) -> tuple[list[list[str]], bool]:
+        recognized = ocr.recognize.get_result_from_image(
+            languages=self._language,
+            image=image,
+            tesseract_bin_path=self._tesseract_bin_path,
+            tessdata_path=self._tessdata_path,
+            parse=False,
+            resize_factor=1,
+            padding_size=30,
+            page_segmentation_mode=PSM.SINGLE_COLUMN,
+        )
+        rows = pdf.table_rows_from_ocr_words(recognized.words)
+        if rows:
+            if {"fas", "eng"} <= set(self._language.split("+")):
+                rows = pdf_columns.refine_amounts(
+                    image, rows, self._tesseract_bin_path, self._tessdata_path
+                )
+            return rows, True
+        structured: list[ocr.models.OcrResult] = []
+        results = detector.detect(
+            image=image,
+            tesseract_bin_path=self._tesseract_bin_path,
+            tessdata_path=self._tessdata_path,
+            language=self._language,
+            detect_mode=DetectionMode.TESSERACT,
+            parse_text=False,
+            on_ocr_result=structured.append,
+            page_segmentation_mode=PSM.SINGLE_BLOCK,
+            table_mode=True,
+        )
+        if structured and structured[0].table:
+            grid = structured[0].table
+            if page.get_rotation():
+                return grid.rows(rtl=True), True
+            return pdf.grid_rows_with_numbers(
+                grid, page.get_textpage(), page.get_height(), scale
+            ), True
+        text = os.linesep.join(result.text for result in results)
+        if "fas" in self._language.split("+") and len(text.split()) <= 1:
+            text = (
+                pdf_columns.boxed_caption(
+                    image, self._tesseract_bin_path, self._tessdata_path
+                )
+                or text
+            )
+        return [[line] for line in text.splitlines() if line.strip()], is_rtl(text)
+
     def run(self) -> None:
         try:
             pdfium = pdf.load_pdfium()
@@ -177,7 +226,8 @@ class PdfExcelWorker(QtCore.QThread):
             try:
                 total = len(document)
                 for page_index in range(total):
-                    data = pdf.extract_page(self._path, page_index, render_scale=3.0)
+                    scale = 3.0
+                    data = pdf.extract_page(self._path, page_index, render_scale=scale)
                     if data.text_layer_used:
                         rtl = is_rtl(data.text)
                         rows = (
@@ -186,43 +236,11 @@ class PdfExcelWorker(QtCore.QThread):
                             or _pdf_text_rows(data, rtl=rtl)
                         )
                     else:
-                        recognized = ocr.recognize.get_result_from_image(
-                            languages=self._language,
-                            image=data.image,
-                            tesseract_bin_path=self._tesseract_bin_path,
-                            tessdata_path=self._tessdata_path,
-                            parse=False,
-                            resize_factor=1,
-                            padding_size=30,
-                            page_segmentation_mode=PSM.SINGLE_COLUMN,
-                        )
-                        rows = pdf.table_rows_from_ocr_words(recognized.words)
-                        if rows:
-                            rtl = True
-                        else:
-                            structured: list[Any] = []
-                            results = detector.detect(
-                                image=data.image,
-                                tesseract_bin_path=self._tesseract_bin_path,
-                                tessdata_path=self._tessdata_path,
-                                language=self._language,
-                                detect_mode=DetectionMode.TESSERACT,
-                                parse_text=False,
-                                on_ocr_result=structured.append,
-                                page_segmentation_mode=PSM.SINGLE_BLOCK,
-                                table_mode=True,
-                            )
-                            if structured and structured[0].table:
-                                rows = structured[0].table.rows(rtl=True)
-                                rtl = True
-                            else:
-                                text = os.linesep.join(
-                                    result.text for result in results
-                                )
-                                rows = [
-                                    [line] for line in text.splitlines() if line.strip()
-                                ]
-                                rtl = is_rtl(text)
+                        page = document[page_index]
+                        try:
+                            rows, rtl = self._scan_page(data.image, page, scale)
+                        finally:
+                            page.close()
                     pages.append((f"Page {page_index + 1}", rows, rtl))
                     self.progress.emit(page_index + 1, total)
             finally:
@@ -756,7 +774,12 @@ class NormcapApp(QtWidgets.QApplication):
         self, pages: list[tuple[str, list[list[str]], bool]]
     ) -> None:
         self._close_processing_overlay()
-        if not pages or not any(rows for _name, rows, _rtl in pages):
+        pages = [
+            page
+            for page in pages
+            if any(cell.strip() for row in page[1] for cell in row)
+        ]
+        if not pages:
             QtWidgets.QMessageBox.information(
                 None, _("PDF to Excel"), _("No table or text was found in the PDF.")
             )

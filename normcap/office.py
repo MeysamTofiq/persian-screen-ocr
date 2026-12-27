@@ -182,6 +182,14 @@ def excel_value(text: str) -> str | int | float:
     return float(plain) if "." in plain else int(plain)
 
 
+def _identifier_columns(headers: list[str]) -> set[int]:
+    return {
+        i
+        for i, header in enumerate(headers, start=1)
+        if re.search(r"\b(?:کد|شناسه|code|id|sku)\b", normalize_persian(header), re.I)
+    }
+
+
 def save_excel(path: Path, rows: list[list[str]], *, rtl: bool = False) -> None:
     """Write a real workbook with typed numbers and literal untrusted strings."""
     from openpyxl import Workbook
@@ -195,9 +203,10 @@ def save_excel(path: Path, rows: list[list[str]], *, rtl: bool = False) -> None:
     sheet.title = "OCR"
     sheet.sheet_view.rightToLeft = rtl
     sheet.freeze_panes = "A2"
+    identifier_columns = _identifier_columns(rows[0])
     for row_index, row in enumerate(rows, start=1):
         for column, text in enumerate(row, start=1):
-            value = excel_value(text)
+            value = text if column in identifier_columns else excel_value(text)
             cell = sheet.cell(row_index, column, value)
             if isinstance(value, str):
                 # An OCR string starting with '=' must never become a formula.
@@ -243,11 +252,7 @@ def save_excel_pages(
         sheet = workbook.create_sheet(title=name[:31])
         sheet.sheet_view.rightToLeft = rtl
         sheet.freeze_panes = "A2"
-        identifier_columns = {
-            index
-            for index, header in enumerate(rows[0], start=1)
-            if "کد" in header or "شناسه" in header
-        }
+        identifier_columns = _identifier_columns(rows[0])
         for row_index, row in enumerate(rows, start=1):
             for column, text in enumerate(row, start=1):
                 value = text if column in identifier_columns else excel_value(text)

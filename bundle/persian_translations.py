@@ -8,6 +8,7 @@ from babel.messages import mofile, pofile
 from babel.messages.checkers import checkers
 
 TRANSLATIONS = {
+    "Check this value against the source image.": "این مقدار را با تصویر اصلی تطبیق دهید.",
     "Add PDF file…": "افزودن فایل PDF…",
     "PDF support requires the 'pdf' extra.": "برای پشتیبانی از PDF، وابستگی‌های اختیاری pdf را نصب کنید.",
     "Convert all PDF pages to an Excel workbook": "تبدیل همهٔ صفحه‌های PDF به فایل Excel",

@@ -1,6 +1,30 @@
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from normcap.detection.ocr.models import OcrTable, TableCell
 from normcap.gui.result_dialog import ResultDialog
+
+
+def test_uncertain_values_remain_marked_after_reversing(qtbot):
+    table = OcrTable(
+        1,
+        2,
+        [
+            TableCell(0, 0, 0, 0, 40, 20, text="123", confidence=25),
+            TableCell(0, 1, 40, 0, 40, 20, text="کالا", confidence=98),
+        ],
+    )
+    dialog = ResultDialog("کالا 123", table=table, persian=True)
+    qtbot.addWidget(dialog)
+    flagged = dialog.table.item(0, 1)
+    normal = dialog.table.item(0, 0)
+    assert flagged is not None
+    assert normal is not None
+    assert flagged.toolTip()
+    assert not normal.toolTip()
+    dialog._reverse_columns()
+    assert dialog.table.item(0, 0) is flagged
+    assert flagged.text() == "123"
+    assert flagged.toolTip()
 
 
 def test_paragraphs_use_visual_alignment_without_changing_text(qtbot):

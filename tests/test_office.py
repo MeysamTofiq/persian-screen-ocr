@@ -99,6 +99,16 @@ def test_multipage_workbook_keeps_product_codes_as_text_and_prices_numeric(tmp_p
     assert workbook["Page 2"]["B2"].value == "30005006"
 
 
+@pytest.mark.parametrize("header", ["کد محصول", "شناسه", "Product Code", "SKU"])
+def test_screenshot_export_keeps_identifiers_as_text(tmp_path, header):
+    path = tmp_path / "codes.xlsx"
+    save_excel(path, [[header, "مبلغ"], ["۳۰۰۵۰۰۶", "۱۲۵۰۰"]], rtl=True)
+    sheet = load_workbook(path).active
+    assert sheet["A2"].value == "۳۰۰۵۰۰۶"
+    assert sheet["A2"].data_type == "s"
+    assert sheet["B2"].value == 12500
+
+
 def test_docx_roundtrip_keeps_mixed_text_and_paragraph_direction(tmp_path):
     path = tmp_path / "text.docx"
     text = "مدل HP و USB در PDF ثبت شد\nEnglish text 123\nHP-240 برای چاپ آماده است"

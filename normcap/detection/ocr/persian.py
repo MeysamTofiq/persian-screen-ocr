@@ -16,7 +16,7 @@ _CONFIRMED_ENGLISH = 85
 _CONFIDENT_PERSIAN = 60
 _WEAK_READING = 40
 _CONFIDENCE_MARGIN = 12
-_SHORT_NUMBER_LENGTH = 3
+_SHORT_WORD_LENGTH = 3
 _MIN_PROSE_WORDS = 3
 _MAX_CODE_RETRIES = 3
 _MIN_OVERLAP = 0.5
@@ -105,6 +105,12 @@ def _prefer_persian(
         latin
         and latin["conf"] >= _CONFIRMED_ENGLISH
         and latin["text"] == word["text"]
+        and not (
+            word["text"].istitle()
+            and len(word["text"]) <= _SHORT_WORD_LENGTH
+            and match["conf"] >= word["conf"] + _CONFIDENCE_MARGIN
+            and match["conf"] > latin["conf"]
+        )
         and (not word["text"].islower() or match["conf"] + 2 < word["conf"])
     ):
         return False
@@ -131,7 +137,7 @@ def _prose_digits(line: list[dict], joined: Callable[[dict], bool]) -> list[dict
         if not re.fullmatch(r"[1-9][0-9]{0,2}", text):
             continue
         left, right = physical[i - 1], physical[i + 1]
-        if not is_rtl(right["text"]) or not any(c.isalpha() for c in left["text"]):
+        if not _in_prose(left["text"], right["text"], word["conf"]):
             continue
         gap = max(
             word["left"] - left["left"] - left["width"],
@@ -143,14 +149,51 @@ def _prose_digits(line: list[dict], joined: Callable[[dict], bool]) -> list[dict
         # digit next to words must keep its original value.
         if (
             len(text) == 1
-            and word["top"] <= max(left["top"], right["top"]) + word["height"] / 5
+            and word["top"] <= max(left["top"], right["top"]) + word["height"] / 6
         ):
             continue
         suspects.append(word)
     return suspects
 
 
-def _correct_words(suspects: list[dict], recheck: Callable[[str], list[dict]]) -> None:
+def _in_prose(left: str, right: str, confidence: float) -> bool:
+    if is_rtl(right):
+        return any(c.isalpha() for c in left) or bool(
+            _CODE_WITH_NUMERIC_PREFIX.fullmatch(left)
+        )
+    return confidence < _CONFIDENT_PERSIAN and is_rtl(left) and right.startswith(".")
+
+
+def _check_joined_number(
+    word: dict,
+    match: dict,
+    latin: dict | None,
+    read_persian: Callable[[dict], str | None] | None,
+) -> None:
+    candidate = match["text"]
+    if not is_rtl(candidate):
+        return
+    if match["conf"] >= _CONFIDENT_PERSIAN and candidate.isalpha():
+        word.update(text=candidate, conf=match["conf"])
+    elif (
+        read_persian
+        and word["conf"] < _CONFIDENT_PERSIAN
+        and latin
+        and latin["text"].isalpha()
+        and re.search(r"[هة][\u064b-\u0654]+$", candidate)
+    ):
+        # A detached diacritic can make a joined word look like several digits.
+        # Require a second Persian reading of just that box to agree on the stem.
+        stem = re.sub(r"[هة][\u064b-\u0654]+$", "\u0647", candidate)
+        if stem.isalpha() and normalize_persian(read_persian(word) or "") == stem:
+            word.update(text=stem, conf=match["conf"])
+
+
+def _correct_words(
+    suspects: list[dict],
+    recheck: Callable[[str], list[dict]],
+    read_persian: Callable[[dict], str | None],
+) -> None:
     alternatives: list[dict] = [
         dict(w, text=normalize_persian(w["text"].translate(_DIRECTION_MARKS)))
         for w in recheck("fas")
@@ -159,6 +202,7 @@ def _correct_words(suspects: list[dict], recheck: Callable[[str], list[dict]]) -
     confirmed = {w["text"] for w in alternatives if w["conf"] >= _CONFIDENT_PERSIAN}
     counts = Counter(w["text"] for w in alternatives)
     confirmed.update(text for text, count in counts.items() if count > 1)
+    retries = 0
     for word in suspects:
         if _mixed_digits(word["text"]):
             _recover_split_label(word, english)
@@ -174,16 +218,19 @@ def _correct_words(suspects: list[dict], recheck: Callable[[str], list[dict]]) -
                 word.update(text=latin["text"], conf=latin["conf"])
             continue
         match = _matching_word(word, alternatives)
-        if word["text"].isascii() and word["text"].isdecimal():
-            if (
-                match
-                and match["conf"] >= _CONFIDENT_PERSIAN
-                and match["text"].isalpha()
-                and is_rtl(match["text"])
-            ):
-                word.update(text=match["text"], conf=match["conf"])
+        if not match:
             continue
-        if match and _prefer_persian(word, match, latin, confirmed):
+        if word["text"].isascii() and word["text"].isdecimal():
+            _check_joined_number(
+                word,
+                match,
+                latin,
+                read_persian if retries < _MAX_CODE_RETRIES else None,
+            )
+            if match["conf"] < _CONFIDENT_PERSIAN:
+                retries += 1
+            continue
+        if _prefer_persian(word, match, latin, confirmed):
             word.update(text=match["text"], conf=match["conf"])
 
 
@@ -192,6 +239,10 @@ def _reading_order(line: list[dict]) -> list[dict]:
     # paragraph, keeping English phrases and their model numbers together.
     ordered = []
     line.sort(key=itemgetter("left"), reverse=True)
+    for word in line:
+        text = word["text"]
+        if re.fullmatch(r"\.[A-Za-z]+/[A-Za-z]+", text):
+            word["text"] = text[1:] + "."
     for latin, run in groupby(
         line, key=lambda w: bool(re.search("[A-Za-z]", w["text"]))
     ):
@@ -205,6 +256,7 @@ def reconcile(
     recheck: Callable[[str], list[dict]],
     *,
     read_code: Callable[[dict], str | None],
+    read_persian: Callable[[dict], str | None],
     joined: Callable[[dict], bool],
 ) -> list[dict]:
     """Recheck ambiguous words on Persian lines once per language."""
@@ -225,11 +277,36 @@ def reconcile(
         lines.append(line)
 
     if suspects:
-        _correct_words(suspects, recheck)
+        _correct_words(suspects, recheck, read_persian)
     for word in broken_codes[:_MAX_CODE_RETRIES]:
         _check_broken_code(word, read_code)
     result = []
+    previous_item = None
     for line in lines:
-        rtl = is_rtl(" ".join(w["text"] for w in line))
-        result.extend(_reading_order(line) if rtl else line)
+        rtl = is_rtl(" ".join(w["text"] for w in line)) or (
+            is_rtl(max(line, key=itemgetter("left"))["text"])
+            and is_rtl(min(line, key=itemgetter("left"))["text"])
+        )
+        ordered = line
+        if rtl:
+            ordered = _reading_order(line)
+            # A leading decimal point can be a real number. Only move it if it
+            # continues a numbered list with the same visual right margin.
+            previous_item = _list_label(ordered[0], previous_item)
+        result.extend(ordered)
     return result
+
+
+def _list_label(word: dict, previous: tuple[int, int] | None) -> tuple[int, int] | None:
+    text = word["text"]
+    right = word["left"] + word["width"]
+    if re.fullmatch(r"[1-9][0-9]{0,2}\.", text):
+        return int(text[:-1]), right
+    if (
+        previous
+        and text == f".{previous[0] + 1}"
+        and abs(previous[1] - right) <= word["height"]
+    ):
+        word["text"] = text[1:] + "."
+        return previous[0] + 1, right
+    return previous
