@@ -87,15 +87,20 @@ def get_result_from_image(
 ) -> OcrResult:
     """Apply OCR on selected image section."""
     language = languages if isinstance(languages, str) else "+".join(languages)
-    bilingual = set(language.split("+")) == {"fas", "eng"}
+    selected_languages = set(language.split("+"))
+    bilingual = selected_languages == {"fas", "eng"}
     second_view = None
     if bilingual and page_segmentation_mode in (PSM.AUTO, PSM.SINGLE_BLOCK):
         image, second_view = enhance.prepare_persian_capture(
             image, resize_factor, padding_size
         )
     else:
+        # Closing thin Persian strokes can merge punctuation in Latin text.
         image = enhance.preprocess(
-            image, resize_factor=resize_factor, padding=padding_size, thicken=True
+            image,
+            resize_factor=resize_factor,
+            padding=padding_size,
+            thicken="fas" in selected_languages,
         )
     _save_image_in_temp_folder(image, postfix="_enhanced")
 
