@@ -3,9 +3,11 @@
 import json
 import shutil
 from pathlib import Path
+from urllib.error import URLError
 
 import yaml
 from platforms.utils import TESSDATA_SHA256, TESSDATA_URL, download_verified
+from retry import retry
 
 MANIFEST_URL = (
     "https://raw.githubusercontent.com/flathub/com.github.dynobo.normcap/"
@@ -14,6 +16,7 @@ MANIFEST_URL = (
 MANIFEST_SHA256 = "e3acbc12e95e28ee8906f22671ff00100b490335d3154806604e2de233511a9f"
 
 
+@retry((URLError, TimeoutError), tries=5, delay=2, backoff=2)
 def prepare(target: Path) -> str:
     target.mkdir(parents=True, exist_ok=True)
     source = target / "upstream.yml"
