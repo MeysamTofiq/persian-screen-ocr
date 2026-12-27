@@ -2,7 +2,7 @@
 
 - This is a local community development of NormCap by dynobo, based on https://github.com/dynobo/normcap. Keep its history, copyright, LICENSE and attribution. The license is GPL-3.0-or-later.
 - The user explicitly requires local development and review first. Do not create a public repository, upload files, push commits, publish releases or submit pull requests until the user explicitly authorizes publication for this project. Any eventual publication must credit NormCap and its author and distinguish our modifications from the upstream project.
-- The active project directory is `E:\Pyton\Persian-Screen-OCR`. The earlier `E:\Pyton\normcap-persian` is preserved; do new project work here.
+- Work in the active checkout. Preserve the earlier local checkout and keep machine-specific paths out of tracked files.
 - Read `PROJECT_CONTEXT.local.md` for the handoff, reproduction details, local tools and current limitations.
 - `.private-samples/` contains the user's local screenshots and commercial data. It is excluded by Git. Do not publish it, attach it to upstream reports, or send it to external OCR/AI services without explicit user permission. Prefer synthetic data in committed regression fixtures.
 - The requested workflow is screen region capture -> editable Persian/English OCR -> Google search, Word DOCX and tabular Excel XLSX. Preserve Persian text direction, Latin product codes and numeric cell types without changing identifiers.
