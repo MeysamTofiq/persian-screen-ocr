@@ -38,9 +38,12 @@ def test_argparser_defaults_are_complete():
         "log_file",
         "notification_handler",
         "notification",
+        "pdf",
+        "pdf_page",
         "parse_text",
         "reset",
         "screenshot_handler",
+        "shortcut",
         "show_introduction",
         "show_result",
         "table_mode",
@@ -107,6 +110,8 @@ def test_argparser_attributes_in_settings():
         "dbus_activation",
         "log_file",
         "notification_handler",
+        "pdf",
+        "pdf_page",
         "reset",
         "screenshot_handler",
         "verbosity",
@@ -140,6 +145,7 @@ def test_argparser_defaults_are_correct():
     assert argparser_defaults.pop("background_mode") is False
     assert argparser_defaults.pop("dbus_activation") is False
     assert argparser_defaults.pop("verbosity") == "warning"
+    assert argparser_defaults.pop("pdf_page") == 1
     for value in argparser_defaults.values():
         assert value is None
 

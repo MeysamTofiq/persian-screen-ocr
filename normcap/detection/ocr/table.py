@@ -20,7 +20,7 @@ from normcap.detection.ocr.models import (
     TableCell,
     TessArgs,
 )
-from normcap.office import fix_btitr_ocr_errors, normalize_persian
+from normcap.office import normalize_persian
 
 logger = logging.getLogger(__name__)
 
@@ -101,12 +101,13 @@ def _thicken_digits(image: QtGui.QImage) -> QtGui.QImage:
     ).copy()
 
 
-
 def _grayscale(image: QtGui.QImage) -> np.ndarray:
     gray = image.convertToFormat(QtGui.QImage.Format.Format_Grayscale8)
-    return np.frombuffer(gray.constBits(), dtype=np.uint8).reshape(
-        gray.height(), gray.bytesPerLine()
-    )[:, : gray.width()].copy()
+    return (
+        np.frombuffer(gray.constBits(), dtype=np.uint8)
+        .reshape(gray.height(), gray.bytesPerLine())[:, : gray.width()]
+        .copy()
+    )
 
 
 def _line_mask(ink: np.ndarray, *, vertical: bool) -> np.ndarray:
@@ -287,7 +288,10 @@ def _prepare_cell(image: QtGui.QImage) -> tuple[QtGui.QImage, float]:
         QtGui.QImage.Format.Format_Grayscale8,
     ).copy()
     return (
-        enhance.preprocess(cleaned, resize_factor=scale, padding=_CELL_PADDING, thicken=True),
+        # PDF tables usually have antialiased glyphs; morphological closing merges
+        # nearby Persian dots and harms recognition. Thin screen captures use the
+        # non-table OCR path, where stroke thickening remains enabled.
+        enhance.preprocess(cleaned, resize_factor=scale, padding=_CELL_PADDING),
         scale,
     )
 
@@ -416,10 +420,8 @@ def recognize_grid(
                 cell_words = []
             local = OcrResult(tess_args=args, words=cell_words, image=prepared)
             raw_tess = normalize_persian(local.text)
-            cleaned_tess = fix_btitr_ocr_errors(_clean_persian_noise(raw_tess))
-            text, confidence = _choose_line_text(
-                cleaned_tess, easy_line_reader(line)
-            )
+            cleaned_tess = _clean_persian_noise(raw_tess)
+            text, confidence = _choose_line_text(cleaned_tess, easy_line_reader(line))
             if text:
                 texts.append(text)
             confidences.append(confidence or local.mean_conf)
@@ -427,9 +429,7 @@ def recognize_grid(
                 dict(
                     word,
                     left=(
-                        cell.left
-                        + left
-                        + round((word["left"] - _CELL_PADDING) / scale)
+                        cell.left + left + round((word["left"] - _CELL_PADDING) / scale)
                     ),
                     top=cell.top + top + round((word["top"] - _CELL_PADDING) / scale),
                     width=round(word["width"] / scale),
@@ -441,9 +441,7 @@ def recognize_grid(
                 for word in cell_words
             )
         cell.text = " ".join(texts)
-        cell.confidence = (
-            sum(confidences) / len(confidences) if confidences else 0
-        )
+        cell.confidence = sum(confidences) / len(confidences) if confidences else 0
     rtl = any(lang in {"fas", "ara", "heb"} for lang in language.split("+"))
     text = "\n".join("\t".join(row) for row in grid.rows(rtl=rtl))
     return OcrResult(

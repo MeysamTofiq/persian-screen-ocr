@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from normcap.detection.ocr.models import OcrTable
+from normcap.gui import emerald
 from normcap.gui.localization import _
 from normcap.office import (
     google_search_url,
@@ -20,6 +21,7 @@ from normcap.office import (
 
 class ResultDialog(QtWidgets.QDialog):
     CAPTURE_AGAIN = 2
+    on_import_pdf = QtCore.Signal()
 
     def __init__(
         self,
@@ -35,24 +37,26 @@ class ResultDialog(QtWidgets.QDialog):
         self.setObjectName("capture_result")
         self.setWindowTitle(_("Capture result — NormCap"))
         self.resize(1000, 680)
+        emerald.apply(self)
+        if persian:
+            self.setLayoutDirection(QtCore.Qt.LayoutDirection.RightToLeft)
         self.last_file: Path | None = None
         text = normalize_persian(text) if persian else text
         rtl = is_rtl(text)
 
-        self.editor = QtWidgets.QPlainTextEdit()
+        # QTextEdit honors per-block direction and visual alignment, including
+        # paragraphs that start with an English product name.
+        self.editor = QtWidgets.QTextEdit()
         self.editor.setObjectName("result_text")
+        self.editor.setAcceptRichText(False)
+        self.editor.setFont(QtGui.QFont("Vazirmatn", 13))
         self.editor.setPlainText(text)
-        self.editor.setLayoutDirection(
-            QtCore.Qt.LayoutDirection.RightToLeft
-            if rtl
-            else QtCore.Qt.LayoutDirection.LeftToRight
-        )
-        self.editor.setFont(QtGui.QFont("Arial", 13))
+        self._align_paragraphs()
 
         self.table = QtWidgets.QTableWidget()
         self.table.setObjectName("result_table")
         self.table.setAlternatingRowColors(True)
-        self.table.setFont(QtGui.QFont("Arial", 12))
+        self.table.setFont(QtGui.QFont("Vazirmatn", 12))
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.horizontalHeader().setMinimumSectionSize(110)
         self.table.horizontalHeader().setSectionResizeMode(
@@ -84,9 +88,46 @@ class ResultDialog(QtWidgets.QDialog):
             scroll.setWidget(preview)
             scroll.setWidgetResizable(True)
             self.tabs.addTab(scroll, _("Source image"))
+        self._create_layout()
+
+    def _align_paragraphs(self) -> None:
+        # Leave ordinary blocks on Qt's automatic direction so that editing,
+        # undo and pasting don't insert any formatting into the undo history.
+        document = self.editor.document()
+        block = document.begin()
+        rtl = QtCore.Qt.LayoutDirection.RightToLeft
+        while block.isValid():
+            if block.textDirection() != rtl and is_rtl(block.text()):
+                fmt = block.blockFormat()
+                fmt.setLayoutDirection(rtl)
+                QtGui.QTextCursor(block).setBlockFormat(fmt)
+            block = block.next()
+        document.clearUndoRedoStacks()
+
+    def _create_layout(self) -> None:
         layout = QtWidgets.QVBoxLayout(self)
-        layout.addWidget(self.tabs)
-        layout.addLayout(self._create_buttons())
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(16)
+        heading = QtWidgets.QLabel("Persian Screen OCR")
+        heading.setObjectName("review_heading")
+        import_pdf_button = QtWidgets.QPushButton(_("Add PDF file…"))
+        import_pdf_button.setObjectName("import_pdf")
+        import_pdf_button.setAutoDefault(False)
+        import_pdf_button.setToolTip(_("Convert all PDF pages to an Excel workbook"))
+        import_pdf_button.clicked.connect(self.on_import_pdf.emit)
+        header = QtWidgets.QHBoxLayout()
+        header.addWidget(heading)
+        header.addStretch()
+        header.addWidget(import_pdf_button)
+        layout.addLayout(header)
+        shell = QtWidgets.QFrame()
+        shell.setObjectName("review_shell")
+        shell_layout = QtWidgets.QVBoxLayout(shell)
+        shell_layout.setContentsMargins(20, 16, 20, 20)
+        shell_layout.setSpacing(16)
+        shell_layout.addWidget(self.tabs)
+        shell_layout.addLayout(self._create_buttons())
+        layout.addWidget(shell, 1)
         layout.addLayout(self._create_status())
 
     def _create_table_page(self) -> QtWidgets.QWidget:
@@ -173,7 +214,7 @@ class ResultDialog(QtWidgets.QDialog):
     def table_rows(self) -> list[list[str]]:
         return [
             [
-                self.table.item(r, c).text() if self.table.item(r, c) else ""
+                item.text() if (item := self.table.item(r, c)) is not None else ""
                 for c in range(self.table.columnCount())
             ]
             for r in range(self.table.rowCount())

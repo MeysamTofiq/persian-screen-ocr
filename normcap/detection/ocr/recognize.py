@@ -1,17 +1,19 @@
 """Detect OCR tool & language and perform OCR on selected part of image."""
 
 import logging
+import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Iterable
+from dataclasses import replace
 from os import PathLike
 from pathlib import Path
 
 from PySide6 import QtGui
 
 from normcap.detection.models import DetectionResult, TextDetector, TextType
-from normcap.detection.ocr import enhance, tesseract, transformer
+from normcap.detection.ocr import enhance, persian, tesseract, transformer
 from normcap.detection.ocr.models import OEM, PSM, OcrResult, TessArgs
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,46 @@ def _save_image_in_temp_folder(image: QtGui.QImage, postfix: str = "") -> None:
     image.save(str(temp_dir / file_name))
 
 
+def _recheck_capture(
+    words: list[dict],
+    binary: QtGui.QImage,
+    smooth: QtGui.QImage,
+    tesseract_bin_path: PathLike,
+    args: TessArgs,
+) -> list[dict]:
+    def read(view: QtGui.QImage, lang: str, mode: PSM) -> list[dict]:
+        options = replace(args, lang=lang, psm=mode).as_list()
+        try:
+            return tesseract.perform_ocr(
+                tesseract_bin_path, view, [*options, "-c", "textord_noise_rejrows=0"]
+            )
+        except subprocess.CalledProcessError:
+            logger.warning("OCR recheck failed for %s", lang, exc_info=True)
+            return []
+
+    def recheck(lang: str) -> list[dict]:
+        view = smooth
+        if lang == "fas" and len(words) > 12:  # noqa: PLR2004
+            view = enhance.persian_detail_view(smooth)
+        return read(view, lang, PSM.SINGLE_BLOCK)
+
+    def read_code(word: dict) -> str | None:
+        tile = smooth.copy(
+            word["left"] - 3, word["top"] - 3, word["width"] + 6, word["height"] + 6
+        )
+        result = read(enhance.add_padding(tile, 12), "eng", PSM.SINGLE_LINE)
+        if len(result) == 1 and result[0]["conf"] >= 85:  # noqa: PLR2004
+            return result[0]["text"]
+        return None
+
+    return persian.reconcile(
+        words,
+        recheck,
+        read_code=read_code,
+        joined=lambda w: enhance.joined_ink(binary, w),
+    )
+
+
 def get_result_from_image(
     languages: str | Iterable[str],
     image: QtGui.QImage,
@@ -44,9 +86,17 @@ def get_result_from_image(
     page_segmentation_mode: PSM = PSM.AUTO,
 ) -> OcrResult:
     """Apply OCR on selected image section."""
-    image = enhance.preprocess(
-        image, resize_factor=resize_factor, padding=padding_size, thicken=True
-    )
+    language = languages if isinstance(languages, str) else "+".join(languages)
+    bilingual = set(language.split("+")) == {"fas", "eng"}
+    second_view = None
+    if bilingual and page_segmentation_mode in (PSM.AUTO, PSM.SINGLE_BLOCK):
+        image, second_view = enhance.prepare_persian_capture(
+            image, resize_factor, padding_size
+        )
+    else:
+        image = enhance.preprocess(
+            image, resize_factor=resize_factor, padding=padding_size, thicken=True
+        )
     _save_image_in_temp_folder(image, postfix="_enhanced")
 
     # TODO: Improve handling of tesseract_cmd and tessdata_path
@@ -55,7 +105,7 @@ def get_result_from_image(
 
     tess_args = TessArgs(
         tessdata_path=tessdata_path,
-        lang=languages if isinstance(languages, str) else "+".join(languages),
+        lang=language,
         oem=OEM.DEFAULT,
         psm=page_segmentation_mode,
     )
@@ -67,6 +117,18 @@ def get_result_from_image(
     ocr_result_data = tesseract.perform_ocr(
         tesseract_bin_path=tesseract_bin_path, image=image, args=tess_args.as_list()
     )
+    if second_view is not None:
+        if not ocr_result_data:
+            # Tesseract's noise filter can reject a whole row of Persian dots.
+            ocr_result_data = tesseract.perform_ocr(
+                tesseract_bin_path=tesseract_bin_path,
+                image=second_view,
+                args=[*tess_args.as_list(), "-c", "textord_noise_rejrows=0"],
+            )
+
+        ocr_result_data = _recheck_capture(
+            ocr_result_data, image, second_view, tesseract_bin_path, tess_args
+        )
     result = OcrResult(tess_args=tess_args, words=ocr_result_data, image=image)
     logger.debug("OCR detections:\n%s", ",\n".join(str(w) for w in result.words))
 

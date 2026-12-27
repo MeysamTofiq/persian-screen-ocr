@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "normcap"
-version = "0.8.0"
+version = "0.10.0"
 description = "OCR-powered screen-capture tool to capture information instead of images."
 keywords = [ "screenshot", "ocr", "capture", "clipboard" ]
 readme = "README.md"
@@ -42,6 +42,7 @@ dependencies = [
 [project.optional-dependencies]
 build = [ "babel" ]
 easyocr = [ "easyocr>=1.7.2" ]
+pdf = [ "Pillow==13.0.0", "pypdfium2==5.15.2" ]
 
 [project.urls]
 Homepage = "https://dynobo.github.io/normcap/"

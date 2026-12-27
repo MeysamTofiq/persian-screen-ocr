@@ -257,6 +257,8 @@ class Settings(QtCore.QSettings):
             "version",
             "cli-mode",
             "background-mode",
+            "pdf",
+            "pdf-page",
             "screenshot-handler",
             "clipboard-handler",
             "notification-handler",

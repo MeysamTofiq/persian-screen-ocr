@@ -6,16 +6,18 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any, TypeAlias
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from normcap import app_id, clipboard, notification, screenshot
-from normcap.detection import detector, ocr
+from normcap.detection import detector, ocr, pdf
 from normcap.detection.models import DetectionMode, DetectionResult
 from normcap.detection.ocr.models import PSM
 from normcap.gui import (
     constants,
+    emerald,
     introduction,
     notification_utils,
     permissions_dialog,
@@ -31,6 +33,7 @@ from normcap.gui.tray import SystemTray
 from normcap.gui.update_check import UpdateChecker
 from normcap.gui.window import Window
 from normcap.notification.models import ACTION_NAME_NOTIFICATION_CLICKED
+from normcap.office import is_rtl, save_excel_pages, table_from_words
 from normcap.screenshot.handlers import dbus_portal
 from normcap.system import info
 from normcap.system.models import Rect, Screen
@@ -48,12 +51,12 @@ class OcrWorker(QtCore.QThread):
     finished = QtCore.Signal(list, list)  # results, structured_results
     failed = QtCore.Signal(str)  # error message
 
-    def __init__(
+    def __init__(  # noqa: PLR0917
         self,
         image: QtGui.QImage,
-        tesseract_bin_path: str,
-        tessdata_path: str,
-        language: list[str],
+        tesseract_bin_path: Path,
+        tessdata_path: Path | None,
+        language: str | list[str],
         detect_mode: DetectionMode,
         parse_text: bool,
         psm: PSM,
@@ -64,7 +67,7 @@ class OcrWorker(QtCore.QThread):
         self._image = image
         self._tesseract_bin_path = tesseract_bin_path
         self._tessdata_path = tessdata_path
-        self._language = language
+        self._language = "+".join(language) if isinstance(language, list) else language
         self._detect_mode = detect_mode
         self._parse_text = parse_text
         self._psm = psm
@@ -89,6 +92,166 @@ class OcrWorker(QtCore.QThread):
             self.failed.emit(str(exc))
 
 
+class PdfWorker(QtCore.QThread):
+    """Extract a PDF page directly and use OCR only when its text layer is unusable."""
+
+    finished = QtCore.Signal(object)
+    failed = QtCore.Signal(str)
+
+    def __init__(  # noqa: PLR0917
+        self,
+        path: str,
+        page_index: int,
+        tesseract_bin_path: Path,
+        tessdata_path: Path | None,
+        language: str,
+        parent: QtCore.QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._path = path
+        self._page_index = page_index
+        self._tesseract_bin_path = tesseract_bin_path
+        self._tessdata_path = tessdata_path
+        self._language = language
+
+    def run(self) -> None:
+        try:
+            data = pdf.extract_page(self._path, self._page_index, render_scale=3.0)
+            if not data.text_layer_used:
+                structured_results: list[Any] = []
+                results = detector.detect(
+                    image=data.image,
+                    tesseract_bin_path=self._tesseract_bin_path,
+                    tessdata_path=self._tessdata_path,
+                    language=self._language,
+                    detect_mode=DetectionMode.TESSERACT,
+                    parse_text=False,
+                    on_ocr_result=structured_results.append,
+                    page_segmentation_mode=PSM.SINGLE_BLOCK,
+                    table_mode=True,
+                )
+                structured = structured_results[0] if structured_results else None
+                data = pdf.PdfPageData(
+                    text=os.linesep.join(result.text for result in results),
+                    words=structured.words if structured else [],
+                    image=data.image,
+                    text_layer_used=False,
+                    table=structured.table if structured else None,
+                )
+            self.finished.emit(data)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class PdfExcelWorker(QtCore.QThread):
+    """Extract every PDF page into an editable per-page Excel table."""
+
+    progress = QtCore.Signal(int, int)
+    finished = QtCore.Signal(object)
+    failed = QtCore.Signal(str)
+
+    def __init__(
+        self,
+        path: str,
+        tesseract_bin_path: Path,
+        tessdata_path: Path | None,
+        language: str,
+        parent: QtCore.QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._path = path
+        self._tesseract_bin_path = tesseract_bin_path
+        self._tessdata_path = tessdata_path
+        self._language = language
+
+    def run(self) -> None:
+        try:
+            pdfium = pdf.load_pdfium()
+        except RuntimeError:
+            self.failed.emit(_("PDF support requires the 'pdf' extra."))
+            return
+
+        try:
+            document = pdfium.PdfDocument(self._path)
+            pages = []
+            try:
+                total = len(document)
+                for page_index in range(total):
+                    data = pdf.extract_page(self._path, page_index, render_scale=3.0)
+                    if data.text_layer_used:
+                        rtl = is_rtl(data.text)
+                        rows = (
+                            data.table_rows
+                            or pdf.table_rows_from_geometry(data.words)
+                            or _pdf_text_rows(data, rtl=rtl)
+                        )
+                    else:
+                        recognized = ocr.recognize.get_result_from_image(
+                            languages=self._language,
+                            image=data.image,
+                            tesseract_bin_path=self._tesseract_bin_path,
+                            tessdata_path=self._tessdata_path,
+                            parse=False,
+                            resize_factor=1,
+                            padding_size=30,
+                            page_segmentation_mode=PSM.SINGLE_COLUMN,
+                        )
+                        rows = pdf.table_rows_from_ocr_words(recognized.words)
+                        if rows:
+                            rtl = True
+                        else:
+                            structured: list[Any] = []
+                            results = detector.detect(
+                                image=data.image,
+                                tesseract_bin_path=self._tesseract_bin_path,
+                                tessdata_path=self._tessdata_path,
+                                language=self._language,
+                                detect_mode=DetectionMode.TESSERACT,
+                                parse_text=False,
+                                on_ocr_result=structured.append,
+                                page_segmentation_mode=PSM.SINGLE_BLOCK,
+                                table_mode=True,
+                            )
+                            if structured and structured[0].table:
+                                rows = structured[0].table.rows(rtl=True)
+                                rtl = True
+                            else:
+                                text = os.linesep.join(
+                                    result.text for result in results
+                                )
+                                rows = [
+                                    [line] for line in text.splitlines() if line.strip()
+                                ]
+                                rtl = is_rtl(text)
+                    pages.append((f"Page {page_index + 1}", rows, rtl))
+                    self.progress.emit(page_index + 1, total)
+            finally:
+                document.close()
+            self.finished.emit(pages)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+def _pdf_text_rows(data: pdf.PdfPageData, *, rtl: bool) -> list[list[str]]:
+    if data.table_rows:
+        return data.table_rows
+
+    candidate = table_from_words(data.words, rtl=rtl)
+    structured_rows = [
+        row
+        for row in candidate
+        if sum(bool(cell.strip()) for cell in row) >= _MIN_TABLE_ROW_CELLS
+        and any(any(char.isdigit() for char in cell) for cell in row)
+    ]
+    if len(structured_rows) >= max(_MIN_STRUCTURED_ROWS, len(candidate) // 4):
+        return candidate
+    return [[line] for line in data.text.splitlines() if line.strip()]
+
+
+_MIN_TABLE_ROW_CELLS = 3
+_MIN_STRUCTURED_ROWS = 3
+
+
 class ProcessingOverlay(QtWidgets.QWidget):
     """Small translucent overlay near the system tray showing progress."""
 
@@ -99,8 +262,9 @@ class ProcessingOverlay(QtWidgets.QWidget):
             | QtCore.Qt.WindowType.WindowStaysOnTopHint
             | QtCore.Qt.WindowType.Tool
         )
-        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedSize(220, 50)
+        self.setObjectName("processing_overlay")
+        emerald.apply(self)
+        self.setFixedSize(300, 70)
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
@@ -111,21 +275,33 @@ class ProcessingOverlay(QtWidgets.QWidget):
         self._spinner.setFixedHeight(30)
         layout.addWidget(self._spinner)
 
-        self._label = QtWidgets.QLabel("\u062f\u0631 \u062d\u0627\u0644 \u067e\u0631\u062f\u0627\u0632\u0634...")
+        self._label = QtWidgets.QLabel(
+            "\u062f\u0631 \u062d\u0627\u0644 \u067e\u0631\u062f\u0627\u0632\u0634..."
+        )
+        self._status_text = self._label.text()
         self._label.setStyleSheet("color: white; font-size: 13px; font-weight: bold;")
         layout.addWidget(self._label)
 
-        self.setStyleSheet(
-            "ProcessingOverlay { background-color: rgba(30, 30, 30, 200); "
-            "border-radius: 10px; }"
-        )
+        self._elapsed = QtCore.QElapsedTimer()
+        self._elapsed.start()
+        self._timer = QtCore.QTimer(self)
+        self._timer.timeout.connect(self._update_elapsed)
+        self._timer.start(1000)
+
+    def _update_elapsed(self) -> None:
+        seconds = self._elapsed.elapsed() // 1000
+        self._label.setText(f"{self._status_text} {seconds}s")
+
+    def set_status(self, text: str) -> None:
+        self._status_text = text
+        self._update_elapsed()
 
     def show_near_tray(self) -> None:
         screen = QtWidgets.QApplication.primaryScreen()
         if screen:
             geo = screen.availableGeometry()
             x = geo.right() - self.width() - 10
-            y = geo.top() + 10
+            y = geo.bottom() - self.height() - 10
             self.move(x, y)
         self.show()
 
@@ -155,6 +331,7 @@ class NormcapApp(QtWidgets.QApplication):
     def __init__(self, args: dict[str, Any]) -> None:
         super().__init__()
         self.setQuitOnLastWindowClosed(False)
+        self._global_shortcut: GlobalShortcut | None = None
 
         # Set application identity for portal recognition
         self.setApplicationName(app_id)
@@ -201,7 +378,14 @@ class NormcapApp(QtWidgets.QApplication):
         self.display_screens: list[Screen] = info.screens()
         self.windows: dict[int, Window] = {}
         self.cli_mode = args.get("cli_mode", False)
-        self.installed_languages = ["eng"]
+        self.pdf_path: Path | None = args.get("pdf")
+        self.pdf_page = int(args.get("pdf_page", 1)) - 1
+        languages = self.settings.value("language")
+        self.installed_languages = (
+            list(languages)
+            if isinstance(languages, list)
+            else str(languages).split("+")
+        )
         self.screenshot_handler_name = args.get("screenshot_handler")
         self.clipboard_handler_name = args.get("clipboard_handler")
         self.notification_handler_name = args.get("notification_handler")
@@ -220,7 +404,7 @@ class NormcapApp(QtWidgets.QApplication):
             delay_screenshot = False
 
         # Show main UI
-        if not args.get("background_mode", False):
+        if not args.get("background_mode", False) and self.pdf_path is None:
             self._show_windows(delay_screenshot=delay_screenshot)
 
         # Show system tray
@@ -236,10 +420,13 @@ class NormcapApp(QtWidgets.QApplication):
         self.tray.com.on_menu_capture_clicked.connect(
             lambda: self._show_windows(delay_screenshot=True)
         )
+        self.tray.com.on_import_pdf.connect(self._convert_pdf_to_excel)
         self.settings.com.on_value_changed.connect(self.tray.apply_setting_change)
         self.tray.show()
 
-        self._global_shortcut: GlobalShortcut | None = None
+        if self.pdf_path is not None:
+            QtCore.QTimer.singleShot(0, self._start_pdf_processing)
+
         self._register_global_shortcut()
 
         # Defer non-crucial init to faster be interactive
@@ -317,10 +504,8 @@ class NormcapApp(QtWidgets.QApplication):
         window.com.on_esc_key_pressed.connect(
             lambda: self._minimize_to_tray_or_exit(delay=0)
         )
-        window.com.on_esc_key_pressed.connect(
-            lambda: self._minimize_to_tray_or_exit(delay=0)
-        )
         window.com.on_region_selected.connect(self.com.on_region_selected)
+        window.com.on_import_pdf.connect(self._convert_pdf_to_excel)
 
         if window.menu_button is not None:
             window.menu_button.com.on_open_url.connect(self._open_url_and_hide)
@@ -328,6 +513,9 @@ class NormcapApp(QtWidgets.QApplication):
                 self._open_language_manager
             )
             window.menu_button.com.on_show_introduction.connect(self.show_introduction)
+            window.menu_button.com.on_convert_pdf_to_excel.connect(
+                self._convert_pdf_to_excel
+            )
             window.menu_button.com.on_close.connect(
                 lambda: self._minimize_to_tray_or_exit(delay=0)
             )
@@ -467,8 +655,8 @@ class NormcapApp(QtWidgets.QApplication):
         # Run OCR in background thread to keep UI responsive
         self._ocr_worker = OcrWorker(
             image=cropped_screenshot,
-            tesseract_bin_path=str(tesseract_bin_path),
-            tessdata_path=str(tessdata_path),
+            tesseract_bin_path=tesseract_bin_path,
+            tessdata_path=tessdata_path,
             language=self.settings.value("language"),
             detect_mode=detection_mode,
             parse_text=bool(self.settings.value("parse-text", type=bool)),
@@ -483,6 +671,149 @@ class NormcapApp(QtWidgets.QApplication):
         self._ocr_worker.failed.connect(self._on_ocr_failed)
         self._ocr_worker.start()
 
+    def _start_pdf_processing(self) -> None:
+        if self.pdf_path is None:
+            return
+        tessdata_path = info.get_tessdata_path(
+            config_directory=info.config_directory(),
+            is_packaged=info.is_packaged(),
+        )
+        tesseract_bin_path = info.get_tesseract_bin_path(
+            is_briefcase_package=info.is_briefcase_package()
+        )
+        self._processing_overlay = ProcessingOverlay()
+        self._processing_overlay.show_near_tray()
+        language = self.settings.value("language")
+        if isinstance(language, list):
+            language = "+".join(language)
+        self._pdf_worker = PdfWorker(
+            path=str(self.pdf_path),
+            page_index=self.pdf_page,
+            tesseract_bin_path=tesseract_bin_path,
+            tessdata_path=tessdata_path,
+            language=str(language),
+        )
+        self._pdf_worker.finished.connect(self._on_pdf_finished)
+        self._pdf_worker.failed.connect(self._on_pdf_failed)
+        self._pdf_worker.start()
+
+    def _convert_pdf_to_excel(self) -> None:
+        # Capture windows stay above native dialogs; remove them before choosing a file.
+        parent = self.activeModalWidget()
+        self._close_windows()
+        pdf_path, _selected_filter = QtWidgets.QFileDialog.getOpenFileName(
+            parent, _("Select a PDF file"), "", "PDF files (*.pdf)"
+        )
+        if not pdf_path:
+            return
+        suggested_path = str(Path(pdf_path).with_suffix(".xlsx"))
+        output_path, _selected_filter = QtWidgets.QFileDialog.getSaveFileName(
+            parent,
+            _("Save Excel workbook"),
+            suggested_path,
+            "Excel workbook (*.xlsx)",
+        )
+        if not output_path:
+            return
+        if not output_path.lower().endswith(".xlsx"):
+            output_path += ".xlsx"
+
+        self._pdf_excel_output_path = Path(output_path)
+        tessdata_path = info.get_tessdata_path(
+            config_directory=info.config_directory(),
+            is_packaged=info.is_packaged(),
+        )
+        tesseract_bin_path = info.get_tesseract_bin_path(
+            is_briefcase_package=info.is_briefcase_package()
+        )
+        language = self.settings.value("language")
+        if isinstance(language, list):
+            language = "+".join(language)
+        self._processing_overlay = ProcessingOverlay()
+        self._processing_overlay.show_near_tray()
+        self._pdf_excel_worker = PdfExcelWorker(
+            pdf_path,
+            tesseract_bin_path,
+            tessdata_path,
+            str(language),
+        )
+        self._pdf_excel_worker.progress.connect(self._on_pdf_excel_progress)
+        self._pdf_excel_worker.finished.connect(self._on_pdf_excel_finished)
+        self._pdf_excel_worker.failed.connect(self._on_pdf_excel_failed)
+        self._pdf_excel_worker.start()
+
+    @QtCore.Slot(int, int)
+    def _on_pdf_excel_progress(self, current: int, total: int) -> None:
+        if hasattr(self, "_processing_overlay"):
+            self._processing_overlay.set_status(
+                _("Processed page {current} of {total}").format(
+                    current=current, total=total
+                )
+            )
+
+    @QtCore.Slot(object)
+    def _on_pdf_excel_finished(
+        self, pages: list[tuple[str, list[list[str]], bool]]
+    ) -> None:
+        self._close_processing_overlay()
+        if not pages or not any(rows for _name, rows, _rtl in pages):
+            QtWidgets.QMessageBox.information(
+                None, _("PDF to Excel"), _("No table or text was found in the PDF.")
+            )
+            self._minimize_to_tray_or_exit(delay=0)
+            return
+        try:
+            save_excel_pages(self._pdf_excel_output_path, pages)
+        except (OSError, ValueError) as error:
+            self._on_pdf_excel_failed(str(error))
+            return
+        QtWidgets.QMessageBox.information(
+            None,
+            _("PDF to Excel"),
+            _("PDF conversion complete. Saved {pages} pages.").format(pages=len(pages)),
+        )
+        self._minimize_to_tray_or_exit(delay=self._EXIT_DELAY_SECONDS)
+
+    @QtCore.Slot(str)
+    def _on_pdf_excel_failed(self, error_msg: str) -> None:
+        self._close_processing_overlay()
+        QtWidgets.QMessageBox.critical(None, _("PDF conversion failed"), error_msg)
+        self._minimize_to_tray_or_exit(delay=0)
+
+    @QtCore.Slot(object)
+    def _on_pdf_finished(self, data: pdf.PdfPageData) -> None:
+        self._close_processing_overlay()
+        result_text = data.text
+        if result_text and self.cli_mode:
+            self._print_to_stdout_and_exit(text=result_text)
+            return
+        if result_text:
+            self._copy_to_clipboard(text=result_text)
+        self.tray.show_completion_icon()
+        if result_text:
+            languages = self.settings.value("language")
+            dialog = ResultDialog(
+                result_text,
+                words=data.words,
+                table=data.table,
+                persian="fas" in languages,
+                source_image=data.image,
+            )
+            dialog.on_import_pdf.connect(self._convert_pdf_to_excel)
+            dialog.exec()
+        self._minimize_to_tray_or_exit(delay=self._EXIT_DELAY_SECONDS)
+
+    @QtCore.Slot(str)
+    def _on_pdf_failed(self, error_msg: str) -> None:
+        self._close_processing_overlay()
+        QtWidgets.QMessageBox.critical(None, _("PDF processing failed"), error_msg)
+        self._minimize_to_tray_or_exit(delay=0)
+
+    def _close_processing_overlay(self) -> None:
+        if hasattr(self, "_processing_overlay"):
+            self._processing_overlay.close()
+            self._processing_overlay.deleteLater()
+
     @QtCore.Slot(list, list, QtGui.QImage)
     def _on_ocr_finished(
         self,
@@ -491,9 +822,7 @@ class NormcapApp(QtWidgets.QApplication):
         cropped_screenshot: QtGui.QImage,
     ) -> None:
         """Handle OCR results from the background worker."""
-        if hasattr(self, "_processing_overlay"):
-            self._processing_overlay.close()
-            self._processing_overlay.deleteLater()
+        self._close_processing_overlay()
 
         result_text = os.linesep.join(r.text for r in results)
 
@@ -525,6 +854,7 @@ class NormcapApp(QtWidgets.QApplication):
                 persian="fas" in languages,
                 source_image=cropped_screenshot,
             )
+            dialog.on_import_pdf.connect(self._convert_pdf_to_excel)
             choice = dialog.exec()
             if choice == ResultDialog.CAPTURE_AGAIN:
                 self._show_windows(delay_screenshot=True)
@@ -534,9 +864,7 @@ class NormcapApp(QtWidgets.QApplication):
     @QtCore.Slot(str)
     def _on_ocr_failed(self, error_msg: str) -> None:
         """Handle OCR failure from the background worker."""
-        if hasattr(self, "_processing_overlay"):
-            self._processing_overlay.close()
-            self._processing_overlay.deleteLater()
+        self._close_processing_overlay()
         raise RuntimeError(f"OCR failed: {error_msg}")
 
     def _copy_to_clipboard(self, text: str) -> None:
@@ -629,7 +957,8 @@ class NormcapApp(QtWidgets.QApplication):
         self._global_shortcut.register()
 
     def _update_installed_languages(self) -> None:
-        self.installed_languages = ocr.tesseract.get_languages(
+        # The first capture menu already holds a reference while discovery runs.
+        self.installed_languages[:] = ocr.tesseract.get_languages(
             tesseract_cmd=info.get_tesseract_bin_path(
                 is_briefcase_package=info.is_briefcase_package()
             ),
@@ -678,8 +1007,8 @@ class NormcapApp(QtWidgets.QApplication):
             QtCore.QTimer.singleShot(int(delay * 1000), self._exit_application)
             return
 
-        if self._global_shortcut is not None:
-            self._global_shortcut.unregister()
+        if shortcut := getattr(self, "_global_shortcut", None):
+            shortcut.unregister()
 
         if hasattr(self, "tray"):
             # Hide avoids having the icon dangling in system tray for a few seconds

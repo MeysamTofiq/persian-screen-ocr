@@ -1,8 +1,35 @@
 import pytest
-from PySide6 import QtCore, QtGui
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from normcap.gui import window
 from normcap.system.models import Screen
+
+
+def test_import_pdf_button_does_not_start_region_selection(qtbot, temp_settings):
+    image = QtGui.QImage(800, 600, QtGui.QImage.Format.Format_RGB32)
+    image.fill("white")
+    screen = Screen(
+        device_pixel_ratio=1.0,
+        left=0,
+        top=0,
+        right=799,
+        bottom=599,
+        index=0,
+        screenshot=image,
+    )
+    win = window.Window(
+        screen=screen, index=0, settings=temp_settings, installed_languages=["eng"]
+    )
+    qtbot.addWidget(win)
+    win.resize(800, 600)
+    win.show()
+    button = win.findChild(QtWidgets.QPushButton, "import_pdf")
+
+    assert button is not None
+    assert button.isVisible()
+    with qtbot.waitSignal(win.com.on_import_pdf):
+        qtbot.mouseClick(button, QtCore.Qt.MouseButton.LeftButton)
+    assert not win.selection_rect
 
 
 @pytest.mark.gui

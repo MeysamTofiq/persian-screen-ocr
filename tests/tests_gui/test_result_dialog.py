@@ -3,6 +3,59 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from normcap.gui.result_dialog import ResultDialog
 
 
+def test_paragraphs_use_visual_alignment_without_changing_text(qtbot):
+    text = "USB برای اتصال دستگاه استفاده می‌شود.\nEnglish line\nمدل HP LaserJet Pro"
+    dialog = ResultDialog(text, persian=True)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    document = dialog.editor.document()
+    for i, rtl in enumerate([True, False, True]):
+        block = document.findBlockByNumber(i)
+        option = block.layout().textOption()
+        assert (option.textDirection() == QtCore.Qt.LayoutDirection.RightToLeft) == rtl
+        rect = block.layout().lineAt(0).naturalTextRect()
+        assert (rect.x() > dialog.editor.viewport().width() / 2) == rtl
+    assert dialog.editor.toPlainText() == text
+    assert not document.isUndoAvailable()
+    dialog._copy()
+    assert QtWidgets.QApplication.clipboard().text() == text
+
+
+def test_direction_follows_edits_and_undo(qtbot):
+    dialog = ResultDialog("USB برای اتصال\nEnglish", persian=True)
+    qtbot.addWidget(dialog)
+    editor = dialog.editor
+    editor.moveCursor(QtGui.QTextCursor.MoveOperation.End)
+    editor.insertPlainText("\nمتن فارسی")
+    assert (
+        editor.document().lastBlock().textDirection()
+        == QtCore.Qt.LayoutDirection.RightToLeft
+    )
+    editor.undo()
+    assert editor.toPlainText() == "USB برای اتصال\nEnglish"
+    assert (
+        editor.document().lastBlock().textDirection()
+        == QtCore.Qt.LayoutDirection.LeftToRight
+    )
+
+
+def test_import_pdf_button_keeps_edited_result_open(qtbot):
+    dialog = ResultDialog("متن اولیه", persian=True)
+    qtbot.addWidget(dialog)
+    dialog.editor.setPlainText("متن ویرایش شده")
+    dialog.show()
+    button = dialog.findChild(QtWidgets.QPushButton, "import_pdf")
+
+    assert button is not None
+    assert button.isVisible()
+    assert "PDF" in button.text()
+    with qtbot.waitSignal(dialog.on_import_pdf):
+        qtbot.mouseClick(button, QtCore.Qt.MouseButton.LeftButton)
+    assert dialog.isVisible()
+    assert dialog.editor.toPlainText() == "متن ویرایش شده"
+
+
 def test_result_copy_and_google_use_edited_text(qtbot, monkeypatch):
     dialog = ResultDialog("متن اولیه", persian=True)
     qtbot.addWidget(dialog)
@@ -32,7 +85,9 @@ def test_excel_export_saves_edited_cells(qtbot, monkeypatch, tmp_path):
 
     dialog = ResultDialog("کالا\nUSB", persian=True)
     qtbot.addWidget(dialog)
-    dialog.table.item(1, 0).setText("۱۲۳")
+    cell = dialog.table.item(1, 0)
+    assert cell is not None
+    cell.setText("۱۲۳")
     path = tmp_path / "edited.xlsx"
     monkeypatch.setattr(
         QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(path), "")

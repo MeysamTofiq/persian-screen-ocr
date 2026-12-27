@@ -8,6 +8,17 @@ from babel.messages import mofile, pofile
 from babel.messages.checkers import checkers
 
 TRANSLATIONS = {
+    "Add PDF file…": "افزودن فایل PDF…",
+    "PDF support requires the 'pdf' extra.": "برای پشتیبانی از PDF، وابستگی‌های اختیاری pdf را نصب کنید.",
+    "Convert all PDF pages to an Excel workbook": "تبدیل همهٔ صفحه‌های PDF به فایل Excel",
+    "Convert PDF to Excel…": "تبدیل PDF به Excel…",
+    "Select a PDF file": "انتخاب فایل PDF",
+    "Save Excel workbook": "ذخیرهٔ فایل Excel",
+    "PDF to Excel": "تبدیل PDF به Excel",
+    "Processed page {current} of {total}": "پردازش صفحهٔ {current} از {total}",
+    "PDF conversion complete. Saved {pages} pages.": "تبدیل PDF پایان یافت. {pages} صفحه ذخیره شد.",
+    "No table or text was found in the PDF.": "هیچ جدول یا متنی در PDF پیدا نشد.",
+    "PDF conversion failed": "تبدیل PDF ناموفق بود",
     "Source image": "تصویر انتخاب‌شده",
     "Text recognition failed": "خطا در تشخیص متن",
     "Could not read this region. Check the OCR language and try again.": "خواندن این ناحیه انجام نشد. زبان تشخیص را بررسی و دوباره تلاش کنید.",
@@ -136,7 +147,7 @@ def main() -> None:
     with path.open(encoding="utf-8") as file:
         catalog = pofile.read_po(file, locale="fa")
     for message in catalog:
-        if isinstance(message.id, tuple):
+        if isinstance(message.id, (tuple, list)):
             message.string = PLURALS[message.id[0]]
         elif message.id in TRANSLATIONS:
             message.string = TRANSLATIONS[message.id]

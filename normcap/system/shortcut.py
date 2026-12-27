@@ -2,6 +2,7 @@
 
 import ctypes
 import logging
+import sys
 
 from PySide6 import QtCore, QtWidgets
 
@@ -40,8 +41,10 @@ def parse_shortcut(shortcut: str) -> tuple[int, int] | None:
         modifiers |= _MODIFIERS[part]
     if len(key) == 1 and key.isalnum():
         virtual_key = ord(key.upper())
-    elif key.startswith("f") and key[1:].isdigit() and (
-        1 <= int(key[1:]) <= _MAX_FUNCTION_KEY
+    elif (
+        key.startswith("f")
+        and key[1:].isdigit()
+        and (1 <= int(key[1:]) <= _MAX_FUNCTION_KEY)
     ):
         virtual_key = 0x70 + int(key[1:]) - 1
     else:
@@ -66,6 +69,8 @@ class GlobalShortcut(QtWidgets.QWidget):
 
     def register(self) -> bool:
         """Reserve the hotkey; False if another program already owns it."""
+        if sys.platform != "win32":
+            return False
         # wintypes only exists on Windows; imported here so the module loads
         # everywhere and the feature can stay Windows-only.
         from ctypes import wintypes
@@ -92,6 +97,8 @@ class GlobalShortcut(QtWidgets.QWidget):
         return self._registered
 
     def unregister(self) -> None:
+        if sys.platform != "win32":
+            return
         from ctypes import wintypes
 
         if self._registered:
@@ -101,7 +108,10 @@ class GlobalShortcut(QtWidgets.QWidget):
             self._registered = False
 
     def nativeEvent(  # noqa: N802
-        self, event_type: bytes, message: int
+        self,
+        event_type: QtCore.QByteArray | bytes | bytearray | memoryview,
+        message: int,
+        /,
     ) -> object:
         from ctypes import wintypes
 

@@ -11,6 +11,7 @@ from normcap.office import (
     google_search_url,
     normalize_persian,
     save_excel,
+    save_excel_pages,
     save_word,
     table_from_words,
 )
@@ -72,14 +73,41 @@ def test_workbook_roundtrip_numeric_types_rtl_and_literal_formula(tmp_path):
     assert sheet["E1"].number_format == "0.##%"
 
 
+def test_multipage_workbook_keeps_product_codes_as_text_and_prices_numeric(tmp_path):
+    path = tmp_path / "pages.xlsx"
+    pages = [
+        (
+            "Page 1",
+            [
+                ["ردیف", "کد محصول", "قیمت (ریال)"],
+                ["1", "001230", "4,250,000"],
+            ],
+            True,
+        ),
+        ("Page 2", [["ردیف", "کد محصول"], ["2", "30005006"]], True),
+    ]
+
+    save_excel_pages(path, pages)
+
+    workbook = load_workbook(path)
+    sheet = workbook["Page 1"]
+    assert sheet.sheet_view.rightToLeft
+    assert sheet["B2"].value == "001230"
+    assert sheet["B2"].data_type == "s"
+    assert sheet["C2"].value == 4250000
+    assert sheet["C2"].data_type == "n"
+    assert workbook["Page 2"]["B2"].value == "30005006"
+
+
 def test_docx_roundtrip_keeps_mixed_text_and_paragraph_direction(tmp_path):
     path = tmp_path / "text.docx"
-    text = "مدل HP و USB در PDF ثبت شد\nEnglish text 123"
+    text = "مدل HP و USB در PDF ثبت شد\nEnglish text 123\nHP-240 برای چاپ آماده است"
     save_word(path, text)
     document = Document(path)
     assert "\n".join(p.text for p in document.paragraphs) == text
     assert "bidi" in document.paragraphs[0]._p.xml
     assert "bidi" not in document.paragraphs[1]._p.xml
+    assert "bidi" in document.paragraphs[2]._p.xml
 
 
 def test_docx_table_keeps_cells_and_direction(tmp_path):

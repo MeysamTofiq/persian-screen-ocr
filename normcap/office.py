@@ -78,14 +78,16 @@ def fix_btitr_ocr_errors(text: str) -> str:
 
 
 def is_rtl(text: str) -> bool:
-    """Use the first strong character, keeping digits and punctuation neutral."""
-    for char in text:
-        direction = unicodedata.bidirectional(char)
-        if direction in {"R", "AL"}:
-            return True
-        if direction == "L":
-            return False
-    return False
+    """Recognize a Persian sentence even when a Latin name comes first."""
+    directions = []
+    for word in text.split():
+        for char in word:
+            if char.isalpha():
+                directions.append(unicodedata.bidirectional(char) in {"R", "AL"})
+                break
+    return bool(directions) and (
+        directions[0] or directions.count(True) > directions.count(False)
+    )
 
 
 def google_search_url(text: str) -> str:
@@ -219,6 +221,60 @@ def save_excel(path: Path, rows: list[list[str]], *, rtl: bool = False) -> None:
     workbook.save(path)
 
 
+def save_excel_pages(
+    path: Path, pages: list[tuple[str, list[list[str]], bool]]
+) -> None:
+    """Write one editable worksheet per PDF page."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
+
+    nonempty_pages = [
+        (name, rows, rtl)
+        for name, rows, rtl in pages
+        if rows and any(any(cell.strip() for cell in row) for row in rows)
+    ]
+    if not nonempty_pages:
+        raise ValueError("The PDF contains no extractable text or table.")
+
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for name, rows, rtl in nonempty_pages:
+        sheet = workbook.create_sheet(title=name[:31])
+        sheet.sheet_view.rightToLeft = rtl
+        sheet.freeze_panes = "A2"
+        identifier_columns = {
+            index
+            for index, header in enumerate(rows[0], start=1)
+            if "کد" in header or "شناسه" in header
+        }
+        for row_index, row in enumerate(rows, start=1):
+            for column, text in enumerate(row, start=1):
+                value = text if column in identifier_columns else excel_value(text)
+                cell = sheet.cell(row_index, column, value)
+                if isinstance(value, str):
+                    cell.data_type = "s"
+                elif text.strip().endswith(("%", "٪")):
+                    cell.number_format = "0.##%"
+                elif isinstance(value, (int, float)):
+                    cell.number_format = "#,##0.##"
+                cell.font = Font(name="Arial", size=11)
+                cell.alignment = Alignment(
+                    horizontal="right" if rtl else "left",
+                    vertical="top",
+                    wrap_text=True,
+                    readingOrder=2 if rtl else 1,
+                )
+        for column in range(1, sheet.max_column + 1):
+            width = max(
+                len(str(row[column - 1])) if len(row) >= column else 0 for row in rows
+            )
+            sheet.column_dimensions[get_column_letter(column)].width = min(
+                60, max(12, width + 3)
+            )
+    workbook.save(path)
+
+
 def save_word(
     path: Path, text: str, *, rows: list[list[str]] | None = None, rtl: bool = False
 ) -> None:
@@ -258,4 +314,4 @@ def save_word(
                     paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
                     bidi = OxmlElement("w:bidi")
                     paragraph._p.get_or_add_pPr().append(bidi)
-    document.save(path)
+    document.save(str(path))

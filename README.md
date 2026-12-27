@@ -2,28 +2,38 @@
 
 # Persian Screen OCR
 
-**Extract text and tables from your screen — with first-class Persian (Farsi) support.**
+**Turn a screenshot of a Persian table into an editable Excel file.**
 
 [🇮🇷 راهنمای فارسی، Word و Excel](README.fa.md) | Based on [NormCap](https://github.com/dynobo/normcap) by dynobo (GPL-3.0-or-later)
 
-**_OCR-powered screen-capture tool to capture information instead of images. For Linux, macOS and Windows._**
+## Development update · 0.10.0
 
-This project is a **community fork of [NormCap](https://github.com/dynobo/normcap)** that adds Persian language support, table-to-Excel conversion, Word export, Google search integration, and a full right-to-left UI. All original NormCap features are preserved.
+**Persian Screen OCR is actively being developed and updated.**
 
-[![Screencast](https://user-images.githubusercontent.com/11071876/189767585-8bc45c18-8392-411d-84dc-cef1cb5dbc47.gif)](https://raw.githubusercontent.com/dynobo/normcap/main/assets/normcap.gif)
+- **Available now:** select a table on screen, compare the detected cells with the source image, edit the result and save it as Excel (`.xlsx`).
+- **Coming next:** full support for converting Persian PDFs to Excel. You can [try the experimental importer](#experimental-pdf-import) in this version. Check the output against the original, especially for scanned pages.
 
-## ✨ What's New in This Fork (v0.7.0)
+> [!WARNING]
+> Check amounts and identifiers against the source image before using the spreadsheet. In a test with Persian digits, Tesseract read `۱۲۵۰۰` as `۳۵`. You can correct the cells in the **Table / Excel** tab before saving.
+
+### Persian interface preview
+
+![Persian Screen OCR — editable table and Excel export](docs/assets/persian-screen-ocr-table.png)
+
+*The Table / Excel tab in the Persian interface, shown with sample data.*
+
+This community fork builds on [NormCap](https://github.com/dynobo/normcap) by dynobo. It adds Persian text recognition, an editable right-to-left table, Word and Excel export, and Google search. The Persian launcher below is for Windows.
+
+## ✨ Features
 
 - **Persian OCR** — Full Farsi text recognition using Tesseract `fas+eng` models, with EasyOCR as an optional secondary engine for better digit accuracy.
-- **Table to Excel** — Select a table on screen; the app reconstructs rows, columns, and merged cells, then exports a real `.xlsx` file with typed numbers.
+- **Table to Excel** — Review rows, columns and numbers before export. Merged cells and wrapped text may need manual corrections.
 - **Word Export** — Save captured text as an editable `.docx` document with proper RTL paragraph direction.
 - **Result Dialog** — Review and edit text before copying, with tabs for plain text, table view, and source image preview.
 - **Google Search** — Send selected text to Google with one click.
-- **RTL Interface** — Full Persian translation (114 strings), right-to-left layout, and Persian keyboard shortcut (`Win+Shift+O`).
+- **RTL Interface** — Persian labels, right-to-left layout, and a global Windows shortcut (`Win+Shift+O`).
 - **Table Mode** — Toggle "Table / aligned text" in settings to use PSM 6 (single block) for structured data extraction.
-- **Number Conversion** — Persian digits (۱۲٬۵۰۰) are correctly converted to numeric Excel cells (12500).
-
-> ⚠️ **Known limitation:** Tesseract occasionally misreads Persian digits (especially zero) and mixed Persian/Latin text. Table output should be reviewed before use in financial contexts. See [README.fa.md](README.fa.md) for details.
+- **Number Conversion** — The exporter turns a verified value such as `۱۲٬۵۰۰` into the numeric Excel value `12500`.
 
 ---
 
@@ -36,7 +46,7 @@ Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Tesseract with `fas
 ```powershell
 git clone https://github.com/MeysamTofiq/persian-screen-ocr.git
 cd persian-screen-ocr
-uv sync --extra build --no-dev
+uv sync --extra build --extra pdf --no-dev
 uv run --no-sync python bundle/persian_translations.py
 uv run --no-sync python start_persian.py
 ```
@@ -54,7 +64,7 @@ uv run --no-sync python start_persian.py --tesseract-dir "C:\Program Files\Tesse
 EasyOCR reads Persian digits more accurately than Tesseract alone (tested: ۱٬۹۵۰٬۰۰۰ read correctly). It runs as a secondary engine — Tesseract handles text, EasyOCR handles digits when confident.
 
 ```powershell
-uv sync --extra easyocr
+uv sync --extra build --extra pdf --extra easyocr --no-dev
 ```
 
 Without EasyOCR or when system memory is low, the app silently falls back to Tesseract only. Models download to `~/.EasyOCR` on first run.
@@ -91,47 +101,23 @@ Persian numbers (e.g., `۱۲٬۵۰۰`) are converted to proper numeric Excel cel
 
 ---
 
-## 🔧 Original NormCap Features
+## Experimental PDF import
 
-All original NormCap capabilities are preserved:
+Choose **Add PDF file…** in the capture window, the result dialog or the tray menu. Select a PDF and choose where to save the `.xlsx` file. The importer creates a separate worksheet for each page with extracted content. It uses the PDF text layer when available and falls back to OCR when needed.
 
-- **Modern desktop UI** — Built with PySide6, dark theme, native RTL for Persian
-- **Drag-and-drop** — Open images directly (Windows)
-- **PDF & image support** — PNG, JPG, BMP, and PDF with per-page progress
-- **Export formats** — Plain text (`.txt`), Word (`.docx`), Excel (`.xlsx`), and PDF
-- **OCR quality modes** — Fast (lighter model) or Accurate (best Persian model)
-- **Image enhancement** — Upscale, grayscale, contrast, denoise, deskew, binarization
-- **Smart layout** — Auto-detect page layout (PSM) or choose manually
-- **Persian text cleanup** — Normalizes common OCR character errors (ي→ی, ك→ک, …)
-- **Saved settings** — Language, OCR options, and export format persist between sessions
-- **Keyboard shortcuts** — `Ctrl+O` open · `Ctrl+C` copy · `Ctrl+S` save
-- **Bundled Tesseract 5.x** — No separate installation required (in release builds)
-- **Fully offline** — All processing runs locally; no internet needed (except optional Google search)
-- **Bilingual UI** — Switch between English and Persian
-
-See the [original NormCap README](https://github.com/dynobo/normcap) for full documentation.
-
----
-
-## 🏗️ Build a Single Windows `.exe`
+To review a single page, use the page number starting at 1:
 
 ```powershell
-.\build_exe.bat
+uv run --no-sync python start_persian.py --pdf "C:\path\file.pdf" --pdf-page 2
 ```
 
-Output: `dist\PersianOCR.exe` — share this single file; users do not need Python or Tesseract installed.
-
-For a smaller build (~10 MB less):
-
-```powershell
-.\build_exe.ps1 -Lite
-```
+Check page coverage, columns, product codes and amounts before using the workbook. Some layouts may produce plain text rows.
 
 ---
 
 ## 🔒 Privacy
 
-- All OCR processing happens **locally** on your machine. No data is sent anywhere.
+- OCR and file exports run **locally** on your machine.
 - Google search is **only triggered when you click the button** — it sends the selected text to `google.com/search`.
 - Output files are saved locally and never uploaded automatically.
 
@@ -164,6 +150,5 @@ This fork preserves all original copyright notices and license terms.
 - **[NormCap](https://github.com/dynobo/normcap)** by [dynobo](https://github.com/dynobo) — The foundation this project is built on.
 - **[Tesseract OCR](https://github.com/tesseract-ocr/tesseract)** — The OCR engine.
 - **[EasyOCR](https://github.com/JaidedAI/EasyOCR)** — Optional secondary OCR engine for improved digit recognition.
+- **[Vazirmatn](https://github.com/rastikerdar/vazirmatn)** — Persian interface font, distributed under the [SIL Open Font License](normcap/resources/fonts/OFL.txt).
 - **Persian translators** who contributed via Weblate.
-
-</content>

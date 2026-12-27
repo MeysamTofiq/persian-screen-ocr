@@ -42,9 +42,7 @@ def _make_grid_image(
             y0 = margin + r0 * (cell_h + line_thick) + line_thick
             y1 = margin + r1 * (cell_h + line_thick)
             img[y0:y1, x : x + line_thick] = 255
-    return QtGui.QImage(
-        img.data, w, h, w, QtGui.QImage.Format.Format_Grayscale8
-    ).copy()
+    return QtGui.QImage(img.data, w, h, w, QtGui.QImage.Format.Format_Grayscale8).copy()
 
 
 def test_find_grid_basic():
@@ -97,7 +95,10 @@ def test_find_grid_banner_skipped():
     canvas[banner_h:] = table
     canvas[10:13, :] = 0  # full-width banner line with no internal dividers
     big = QtGui.QImage(
-        canvas.data, canvas.shape[1], canvas.shape[0], canvas.shape[1],
+        canvas.data,
+        canvas.shape[1],
+        canvas.shape[0],
+        canvas.shape[1],
         QtGui.QImage.Format.Format_Grayscale8,
     ).copy()
     grid = ocr_table.find_grid(big)
@@ -109,10 +110,13 @@ def test_find_grid_rejects_plain_text():
     canvas = np.full((120, 400), 255, np.uint8)
     for row in range(5):  # short strokes, like lines of text
         y = 15 + row * 20
-        canvas[y : y + 3, 30 : 130] = 0
-        canvas[y : y + 3, 180 : 330] = 0
+        canvas[y : y + 3, 30:130] = 0
+        canvas[y : y + 3, 180:330] = 0
     img = QtGui.QImage(
-        canvas.data, canvas.shape[1], canvas.shape[0], canvas.shape[1],
+        canvas.data,
+        canvas.shape[1],
+        canvas.shape[0],
+        canvas.shape[1],
         QtGui.QImage.Format.Format_Grayscale8,
     ).copy()
     assert ocr_table.find_grid(img) is None

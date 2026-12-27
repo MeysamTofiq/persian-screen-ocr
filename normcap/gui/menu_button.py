@@ -74,6 +74,7 @@ class Communicate(QtCore.QObject):
     on_close = QtCore.Signal(str)
     on_manage_languages = QtCore.Signal()
     on_show_introduction = QtCore.Signal()
+    on_convert_pdf_to_excel = QtCore.Signal()
 
 
 class MenuButton(QtWidgets.QToolButton):
@@ -159,6 +160,10 @@ class MenuButton(QtWidgets.QToolButton):
             self.com.on_show_introduction.emit()
             return
 
+        if action_name == "convert_pdf_to_excel":
+            self.com.on_convert_pdf_to_excel.emit()
+            return
+
         if action_name.startswith(("file:/", "https:/")):
             self.com.on_open_url.emit(action_name)
             return
@@ -188,6 +193,12 @@ class MenuButton(QtWidgets.QToolButton):
         menu = self.menu()
         menu.clear()
         menu.setToolTipsVisible(True)
+
+        action = QtGui.QAction(_("Add PDF file…"), menu)
+        action.setObjectName("convert_pdf_to_excel")
+        action.setToolTip(_("Convert all PDF pages to an Excel workbook"))
+        menu.addAction(action)
+        menu.addSeparator()
 
         # L10N: Section title in Main Menu
         self._add_title(menu, _("Settings"))

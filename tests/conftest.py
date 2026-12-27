@@ -32,9 +32,27 @@ from normcap.system import info
 
 @pytest.fixture(scope="session")
 def qapp_cls():
-    normcap = application.NormcapApp
-    normcap._exit_application = lambda *args, **kwargs: None
-    return normcap
+    # Qt reloads persisted settings in the running app too. Never let GUI tests
+    # overwrite the user's OCR languages, shortcut or other preferences.
+    settings_name = f"application-{os.getpid()}"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            application,
+            "Settings",
+            partial(
+                application.Settings,
+                organization="normcap_tests",
+                application=settings_name,
+            ),
+        )
+        patch.setattr(
+            application.NormcapApp, "_exit_application", lambda *a, **kw: None
+        )
+        patch.setattr(
+            application.NormcapApp, "_register_global_shortcut", lambda *a: None
+        )
+        yield application.NormcapApp
+    QtCore.QSettings("normcap_tests", settings_name).clear()
 
 
 @pytest.fixture(scope="session")
@@ -49,6 +67,7 @@ def qapp_args():
         "update": False,
         "tray": True,
         "show_introduction": False,
+        "show_result": False,
         "background_mode": True,
     }
 

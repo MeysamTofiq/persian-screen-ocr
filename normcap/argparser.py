@@ -103,6 +103,17 @@ def _create_argparser() -> argparse.ArgumentParser:
         help="Start minimized to tray, without capturing",
     )
     parser.add_argument(
+        "--pdf",
+        type=Path,
+        help="Open a local PDF page using text extraction or OCR fallback",
+    )
+    parser.add_argument(
+        "--pdf-page",
+        type=int,
+        default=1,
+        help="1-based PDF page number used with --pdf (default: 1)",
+    )
+    parser.add_argument(
         "--screenshot-handler",
         action="store",
         choices=[h.name.lower() for h in ScreenshotHandler],

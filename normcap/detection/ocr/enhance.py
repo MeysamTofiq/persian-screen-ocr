@@ -77,6 +77,7 @@ def add_padding(img: QImage, padding: int = 80) -> QImage:
     Uses the most frequent edge color as background color.
     """
     logger.debug("Pad image by %spx", padding)
+    img = img.convertToFormat(QImage.Format.Format_RGB32)
 
     padded_img = QImage(
         img.width() + padding * 2,
@@ -111,6 +112,71 @@ def resize_image(image: QImage, factor: float) -> QImage:
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
+
+
+def prepare_persian_capture(
+    image: QImage, resize_factor: float | None, padding: int | None
+) -> tuple[QImage, QImage]:
+    """Prepare two aligned views, preserving fine dots in the second reading."""
+    if image.isNull():
+        raise ValueError("Cannot recognize an empty image.")
+    gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
+    pixels = np.frombuffer(gray.constBits(), dtype=np.uint8).reshape(
+        gray.height(), gray.bytesPerLine()
+    )[:, : gray.width()]
+    if np.median(pixels[::4, ::4]) < 128:  # noqa: PLR2004
+        pixels = 255 - pixels
+    if resize_factor:
+        pixels = cv2.resize(
+            pixels,
+            None,
+            fx=resize_factor,
+            fy=resize_factor,
+            interpolation=cv2.INTER_CUBIC,
+        )
+    # On dark desktops a global threshold tends to lose small, thin glyphs.
+    binary = cv2.adaptiveThreshold(
+        pixels, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 45, 12
+    )
+    smooth = cv2.GaussianBlur(pixels, (5, 5), 1)
+
+    def to_image(view: np.ndarray) -> QImage:
+        if padding:
+            view = np.pad(view, padding, constant_values=int(np.median(view[::4, ::4])))
+        view = np.ascontiguousarray(view)
+        height, width = view.shape
+        return QImage(
+            view.data, width, height, view.strides[0], QImage.Format.Format_Grayscale8
+        ).copy()
+
+    return to_image(binary), to_image(smooth)
+
+
+def persian_detail_view(image: QImage) -> QImage:
+    """Separate dots from their surroundings for the Persian-only reading."""
+    pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+        image.height(), image.bytesPerLine()
+    )[:, : image.width()]
+    binary = cv2.adaptiveThreshold(
+        pixels, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10
+    )
+    return QImage(
+        binary.data,
+        image.width(),
+        image.height(),
+        binary.strides[0],
+        QImage.Format.Format_Grayscale8,
+    ).copy()
+
+
+def joined_ink(image: QImage, word: dict) -> bool:
+    """A connected stroke spanning the box is evidence against separate digits."""
+    tile = image.copy(word["left"], word["top"], word["width"], word["height"])
+    pixels = np.frombuffer(tile.constBits(), dtype=np.uint8).reshape(
+        tile.height(), tile.bytesPerLine()
+    )[:, : tile.width()]
+    _, _, stats, _ = cv2.connectedComponentsWithStats(255 - pixels)
+    return any(width == tile.width() for width in stats[1:, cv2.CC_STAT_WIDTH])
 
 
 def preprocess(

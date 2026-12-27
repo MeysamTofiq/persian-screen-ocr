@@ -7,6 +7,8 @@ already provides exact cell boxes and the CRAFT detector needs far more RAM.
 
 import functools
 import logging
+from importlib import import_module
+from typing import Protocol
 
 import cv2
 import numpy as np
@@ -19,23 +21,30 @@ _ARABIC_TO_PERSIAN = str.maketrans("٠١٢٣٤٥٦٧٨٩", "۰۱۲۳۴۵۶۷۸۹
 
 def _qimage_to_array(image: QtGui.QImage) -> np.ndarray:
     gray = image.convertToFormat(QtGui.QImage.Format.Format_Grayscale8)
-    return np.frombuffer(gray.constBits(), dtype=np.uint8).reshape(
-        gray.height(), gray.bytesPerLine()
-    )[:, : gray.width()].copy()
+    return (
+        np.frombuffer(gray.constBits(), dtype=np.uint8)
+        .reshape(gray.height(), gray.bytesPerLine())[:, : gray.width()]
+        .copy()
+    )
+
+
+class _LineReader(Protocol):
+    def recognize(
+        self, image: np.ndarray, *, horizontal_list: list[list[int]], free_list: list
+    ) -> list[tuple[object, str, float]]: ...
 
 
 @functools.lru_cache(maxsize=2)
-def _reader(languages: tuple[str, ...]) -> object | None:
+def _reader(languages: tuple[str, ...]) -> _LineReader | None:
     """Load the shared recognizer once; None when unavailable or out of memory.
 
     A failed load is cached as None too: retrying on every cell would only
     repeat the same warning and memory spike.
     """
     try:
-        import torch
-
+        torch = import_module("torch")
         torch.set_num_threads(1)  # keep the footprint small on low-memory machines
-        import easyocr
+        easyocr = import_module("easyocr")
 
         return easyocr.Reader(
             list(languages),
@@ -44,8 +53,11 @@ def _reader(languages: tuple[str, ...]) -> object | None:
             recognizer=True,
             verbose=False,
         )
+    except ImportError:
+        logger.info("EasyOCR is not installed; using Tesseract for digits")
+        return None
     except Exception:
-        # Missing package, missing model files or too little RAM: all optional.
+        # Missing model files or too little RAM: keep the Tesseract reading.
         logger.warning(
             "EasyOCR unavailable; digits keep the Tesseract reading", exc_info=True
         )
@@ -64,7 +76,7 @@ def read_line(image: QtGui.QImage, *, languages: list[str]) -> tuple[str, float]
     _, binary = cv2.threshold(big, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     height, width = binary.shape
     try:
-        outputs = reader.recognize(  # type: ignore[attr-defined]
+        outputs = reader.recognize(
             binary, horizontal_list=[[0, width, 0, height]], free_list=[]
         )
     except RuntimeError:

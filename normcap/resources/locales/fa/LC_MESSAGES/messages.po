@@ -635,3 +635,38 @@ msgstr "خواندن این ناحیه انجام نشد. زبان تشخیص ر
 
 msgid "Source image"
 msgstr "تصویر انتخاب‌شده"
+
+msgid "Add PDF file…"
+msgstr "افزودن فایل PDF…"
+
+msgid "Convert all PDF pages to an Excel workbook"
+msgstr "تبدیل همهٔ صفحه‌های PDF به فایل Excel"
+
+msgid "Convert PDF to Excel…"
+msgstr "تبدیل PDF به Excel…"
+
+msgid "Select a PDF file"
+msgstr "انتخاب فایل PDF"
+
+msgid "Save Excel workbook"
+msgstr "ذخیرهٔ فایل Excel"
+
+msgid "PDF to Excel"
+msgstr "تبدیل PDF به Excel"
+
+#, python-brace-format
+msgid "Processed page {current} of {total}"
+msgstr "پردازش صفحهٔ {current} از {total}"
+
+#, python-brace-format
+msgid "PDF conversion complete. Saved {pages} pages."
+msgstr "تبدیل PDF پایان یافت. {pages} صفحه ذخیره شد."
+
+msgid "No table or text was found in the PDF."
+msgstr "هیچ جدول یا متنی در PDF پیدا نشد."
+
+msgid "PDF conversion failed"
+msgstr "تبدیل PDF ناموفق بود"
+
+msgid "PDF support requires the 'pdf' extra."
+msgstr "برای پشتیبانی از PDF، وابستگی‌های اختیاری pdf را نصب کنید."

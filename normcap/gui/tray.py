@@ -29,6 +29,7 @@ class Communicate(QtCore.QObject):
 
     on_tray_clicked = QtCore.Signal()
     on_menu_capture_clicked = QtCore.Signal()
+    on_import_pdf = QtCore.Signal()
     on_menu_exit_clicked = QtCore.Signal()
 
 
@@ -86,6 +87,15 @@ class SystemTray(QtWidgets.QSystemTrayIcon):
         self.capture_action.triggered.connect(self.com.on_menu_capture_clicked.emit)
         self.capture_action.setVisible(self.keep_in_tray)
         tray_menu.addAction(self.capture_action)
+
+        self.import_pdf_action = QtGui.QAction(_("Add PDF file…"), tray_menu)
+        self.import_pdf_action.setObjectName("import_pdf")
+        self.import_pdf_action.setToolTip(
+            _("Convert all PDF pages to an Excel workbook")
+        )
+        self.import_pdf_action.triggered.connect(self.com.on_import_pdf.emit)
+        tray_menu.addAction(self.import_pdf_action)
+        tray_menu.addSeparator()
 
         # L10N: Tray menu entry for exiting NormCap completely.
         self.exit_action = QtGui.QAction(_("Exit"), tray_menu)

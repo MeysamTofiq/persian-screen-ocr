@@ -29,5 +29,8 @@ class ParagraphTransformer(TransformerProtocol):
         Returns:
             Transformed text.
         """
-        # ignore linebreaks within paragraphs:
+        # Tesseract sometimes combines a standalone English heading and its
+        # following Persian body into one paragraph. Keep their base directions.
+        if "fas" in ocr_result.tess_args.lang.split("+"):
+            return [ocr_result.add_linebreaks(block_sep=os.linesep)]
         return [ocr_result.add_linebreaks(block_sep=os.linesep, line_sep=" ")]

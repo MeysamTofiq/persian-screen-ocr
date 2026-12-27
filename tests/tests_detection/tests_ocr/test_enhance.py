@@ -8,6 +8,19 @@ from normcap.detection.ocr import enhance
 TESTIMAGES_PATH = Path(__file__).parent / "testimages"
 
 
+def test_padding_after_stroke_processing_preserves_pixels():
+    image = QtGui.QImage(37, 21, QtGui.QImage.Format.Format_RGB32)
+    image.fill(QtGui.QColor("white"))
+    image.setPixelColor(18, 10, QtGui.QColor("black"))
+    processed = enhance.thicken_strokes(image)
+    padded = enhance.add_padding(processed, padding=7)
+    assert padded.size().toTuple() == (51, 35)
+    assert padded.pixelColor(0, 0) == QtGui.QColor("white")
+    for y in range(processed.height()):
+        for x in range(processed.width()):
+            assert padded.pixelColor(x + 7, y + 7) == processed.pixelColor(x, y)
+
+
 def test_identify_most_frequent_edge_color():
     image = QtGui.QImage(str((TESTIMAGES_PATH / "color.png").resolve()))
     color = enhance._identify_most_frequent_edge_color(image)

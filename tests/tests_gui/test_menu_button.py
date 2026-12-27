@@ -3,6 +3,17 @@ from PySide6 import QtGui, QtWidgets
 from normcap.gui import menu_button
 
 
+def test_import_pdf_is_first_menu_action(qtbot, menu_btn):
+    menu_btn.menu().aboutToShow.emit()
+    action = menu_btn.menu().actions()[0]
+
+    assert action.objectName() == "convert_pdf_to_excel"
+    assert "PDF" in action.text()
+    assert action.isEnabled()
+    with qtbot.waitSignal(menu_btn.com.on_convert_pdf_to_excel):
+        action.trigger()
+
+
 def test_show_introduction(qtbot, menu_btn):
     # GIVEN a button with a generated menu
     #   and a certain menu item

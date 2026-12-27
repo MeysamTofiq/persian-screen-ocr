@@ -18,6 +18,8 @@ from typing import cast
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from normcap import positioning
+from normcap.gui import emerald
+from normcap.gui.localization import _
 from normcap.gui.menu_button import MenuButton
 from normcap.gui.settings import Settings
 from normcap.system import info
@@ -139,6 +141,7 @@ class Communicate(QtCore.QObject):
 
     on_esc_key_pressed = QtCore.Signal()
     on_region_selected = QtCore.Signal(Rect, int)
+    on_import_pdf = QtCore.Signal()
 
 
 class Window(QtWidgets.QMainWindow):
@@ -189,8 +192,17 @@ class Window(QtWidgets.QMainWindow):
 
         if self.index == 0:
             self.menu_button = self._create_menu_button()
+            import_pdf_button = QtWidgets.QPushButton(_("Add PDF file…"))
+            import_pdf_button.setObjectName("import_pdf")
+            import_pdf_button.setToolTip(
+                _("Convert all PDF pages to an Excel workbook")
+            )
+            import_pdf_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            import_pdf_button.clicked.connect(self.com.on_import_pdf.emit)
+            emerald.apply(import_pdf_button)
             layout = self._create_layout()
-            layout.addWidget(self.menu_button, 0, 1)
+            layout.addWidget(import_pdf_button, 0, 1)
+            layout.addWidget(self.menu_button, 0, 2)
             self.ui_container.setLayout(layout)
 
     def _get_scale_factor(self) -> float:
