@@ -1,5 +1,8 @@
 # ruff: noqa: RUF001 -- Persian numerals are intentional PDF regression inputs.
 
+import pytest
+from PySide6 import QtGui
+
 from normcap.detection import pdf
 
 
@@ -19,8 +22,32 @@ def test_text_layer_requires_persian_letters_not_only_persian_digits():
     assert pdf._text_layer_is_usable("این یک متن فارسی آزمایشی است " * 2)
 
 
-def test_text_layer_rejects_control_character_corruption():
-    assert not pdf._text_layer_is_usable("\x01\x02\x03 " * 20)
+@pytest.mark.parametrize("control", ["\x01", "\x1c", "\x1d", "\x1e", "\x1f"])
+def test_text_layer_rejects_control_character_corruption(control):
+    text = "این یک متن فارسی آزمایشی است\r\n\t" * 2
+    assert pdf._text_layer_is_usable(text)
+    assert not pdf._text_layer_is_usable(text + control * 15)
+
+
+def test_pdf_preview_keeps_colors_after_document_closes(tmp_path, qapp):
+    pytest.importorskip("pypdfium2")
+    path = tmp_path / "preview.pdf"
+    writer = QtGui.QPdfWriter(str(path))
+    writer.setResolution(72)
+    painter = QtGui.QPainter(writer)
+    painter.fillRect(0, 0, writer.width(), writer.height(), QtGui.QColor("red"))
+    painter.end()
+    del writer
+
+    page = pdf.extract_page(path, 0, render_scale=1.0)
+    assert not page.text_layer_used
+    image = page.image
+    assert image.pixelColor(image.width() // 2, image.height() // 2).getRgb() == (
+        255,
+        0,
+        0,
+        255,
+    )
 
 
 def test_page_words_keeps_text_and_converts_pdf_coordinates():

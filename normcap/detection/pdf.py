@@ -53,9 +53,9 @@ def _text_layer_is_usable(text: str, *, require_rtl: bool = True) -> bool:
         and not ("\u0660" <= char <= "\u0669")
         and not ("\u06f0" <= char <= "\u06f9")
     ]
+    # Python treats U+001C through U+001F as whitespace. Count them before filtering.
     control_count = sum(
-        ord(char) < _CONTROL_CHARACTER_LIMIT and char not in "\r\n\t"
-        for char in visible
+        ord(char) < _CONTROL_CHARACTER_LIMIT and char not in "\r\n\t" for char in text
     )
     if require_rtl and len(rtl_letters) < _MIN_RTL_LETTERS:
         return False
@@ -439,17 +439,6 @@ def _ocr_row_cells(
     return [" ".join(cell) for cell in cells]
 
 
-def _page_image(data: bytes, width: int, height: int) -> QtGui.QImage:
-    qimage = QtGui.QImage(
-        data,
-        width,
-        height,
-        width * 4,
-        QtGui.QImage.Format.Format_RGBA8888,
-    )
-    return qimage.copy()
-
-
 def load_pdfium() -> ModuleType:
     """Load PDF support on demand so screenshots work without the extra."""
     try:
@@ -471,18 +460,27 @@ def extract_page(
     pdf_path = Path(path)
     if not pdf_path.is_file():
         raise FileNotFoundError(pdf_path)
-    document = load_pdfium().PdfDocument(str(pdf_path))
+    pdfium = load_pdfium()
+    document = pdfium.PdfDocument(str(pdf_path))
     try:
         if page_index < 0 or page_index >= len(document):
             raise IndexError(f"PDF page must be between 1 and {len(document)}")
         page = document[page_index]
         text_page = page.get_textpage()
         text = text_page.get_text_range()
-        bitmap = page.render(scale=render_scale)
-        preview = bitmap.to_pil().convert("RGBA")
-        image = _page_image(
-            preview.tobytes("raw", "RGBA"), preview.width, preview.height
+        bitmap = page.render(
+            scale=render_scale,
+            force_bitmap_format=pdfium.raw.FPDFBitmap_BGRA,
+            rev_byteorder=True,
         )
+        # Copy the RGBA pixels while PDFium still owns the backing buffer.
+        image = QtGui.QImage(
+            memoryview(bitmap.buffer).cast("B"),
+            bitmap.width,
+            bitmap.height,
+            bitmap.stride,
+            QtGui.QImage.Format.Format_RGBA8888,
+        ).copy()
         if not _text_layer_is_usable(text, require_rtl=require_rtl):
             return PdfPageData(text="", words=[], image=image, text_layer_used=False)
         page_height = float(page.get_size()[1])
