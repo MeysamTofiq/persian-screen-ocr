@@ -61,6 +61,9 @@ uv run --no-sync python start_persian.py --tesseract-dir "C:\Program Files\Tesse
 
 ### Optional: EasyOCR for Better Digits
 
+> [!WARNING]
+> EasyOCR currently pulls in Pillow 13.0.0, which is affected by [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Until a patched version is available, use the default installation above. Screenshots, PDF previews and Office export work without EasyOCR.
+
 EasyOCR reads Persian digits more accurately than Tesseract alone (tested: ۱٬۹۵۰٬۰۰۰ read correctly). It runs as a secondary engine — Tesseract handles text, EasyOCR handles digits when confident.
 
 ```powershell

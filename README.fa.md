@@ -42,6 +42,9 @@ uv run --no-sync python bundle/persian_translations.py
 uv run --no-sync python start_persian.py
 ```
 
+> [!WARNING]
+> افزونهٔ اختیاری EasyOCR فعلاً کتابخانهٔ Pillow نسخهٔ ۱۳٫۰٫۰ را نصب می‌کند که [هشدار امنیتی باز](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) دارد. تا انتشار نسخهٔ اصلاح‌شده، از دستور نصب بالا استفاده کنید. تصویربرداری، پیش‌نمایش PDF و خروجی Word و Excel بدون این افزونه کار می‌کنند.
+
 برای بررسی یک صفحهٔ PDF:
 
 ```powershell
