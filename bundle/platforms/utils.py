@@ -6,35 +6,13 @@ import shutil
 import subprocess
 import sys
 import tomllib
-import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
 from textwrap import dedent
 
 from retry import retry
 
-TESSDATA_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0"
-TESSDATA_SHA256 = {
-    "eng": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
-    "fas": "db1c0a91208aff00d3cf1ed2c1d23f76419afd5f024688b4f71adc3f2ce4a505",
-}
-
-
-def download_verified(url: str, target: Path, sha256: str) -> None:
-    """Verify pinned build inputs before replacing a cached file."""
-    if target.is_file():
-        with target.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() == sha256:
-                return
-    partial = target.with_suffix(target.suffix + ".part")
-    try:
-        urllib.request.urlretrieve(url, partial)  # noqa: S310
-        with partial.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
-                raise ValueError(f"SHA-256 mismatch for {target.name}")
-        partial.replace(target)
-    finally:
-        partial.unlink(missing_ok=True)
+from platforms.ocr_assets import WINDOWS_INSTALLER, download_models, download_verified
 
 
 class BuilderBase(ABC):
@@ -149,11 +127,7 @@ class BuilderBase(ABC):
     @retry(tries=5, delay=1, backoff=2)
     def download_tessdata(self) -> None:
         """Download trained data for tesseract to include in packages."""
-        target_path = self.TESSDATA_PATH
-        target_path.mkdir(exist_ok=True, parents=True)
-        for language, digest in TESSDATA_SHA256.items():
-            name = f"{language}.traineddata"
-            download_verified(f"{TESSDATA_URL}/{name}", target_path / name, digest)
+        download_models(self.TESSDATA_PATH)
 
     @staticmethod
     def patch_file(
@@ -231,16 +205,10 @@ def bundle_tesseract_windows_ub_mannheim(builder: BuilderBase) -> None:
     tesseract_path.mkdir(exist_ok=True)
     builder.TESSERACT_PATH.mkdir(exist_ok=True)
 
-    installer_path = tesseract_path / "tesseract-setup.exe"
-    download_verified(
-        "https://github.com/UB-Mannheim/tesseract/releases/download/"
-        "v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe",
-        installer_path,
-        "c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9",
-    )
+    download_verified(tesseract_path / "tesseract-setup.exe", *WINDOWS_INSTALLER)
 
     subprocess.run(  # noqa: S602
-        "7z e tesseract-setup.exe",  # noqa: S607
+        "7z e -y tesseract-setup.exe",  # noqa: S607
         shell=True,
         cwd=tesseract_path,
         check=True,

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "normcap"
-version = "0.10.0"
+version = "0.11.0"
 description = "OCR-powered screen-capture tool to capture information instead of images."
 keywords = [ "screenshot", "ocr", "capture", "clipboard" ]
 readme = "README.md"
@@ -41,7 +41,7 @@ dependencies = [
 
 [project.optional-dependencies]
 build = [ "babel" ]
-easyocr = [ "easyocr>=1.7.2" ]
+# Restore the optional EasyOCR extra once a fixed Pillow is available.
 pdf = [ "pypdfium2==5.15.2" ]
 
 [project.urls]
@@ -60,6 +60,11 @@ exclude = [ "assets", "*.po" ]
 artifacts = [ "*.mo" ]
 
 [dependency-groups]
+windows-build = [
+  "pyinstaller==6.19.0; sys_platform == 'win32'",
+  "pyinstaller-hooks-contrib==2026.11; sys_platform == 'win32'",
+  "setuptools==84.2.1; sys_platform == 'win32'",
+]
 dev = [
   "babel>=2.12.1",
   "briefcase==0.4.4", # pinned because building relies on it!

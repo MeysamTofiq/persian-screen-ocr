@@ -6,7 +6,9 @@
 
 [🇮🇷 راهنمای فارسی، Word و Excel](README.fa.md) | Based on [NormCap](https://github.com/dynobo/normcap) by dynobo (GPL-3.0-or-later)
 
-## Development update · 0.10.0
+**[Download for Windows x64 · دانلود نسخهٔ ویندوز](https://github.com/MeysamTofiq/persian-screen-ocr/releases/download/v0.11.0/PersianScreenOCR-0.11.0-windows-x64.zip)** · [Release notes, source and SHA-256 checksums](https://github.com/MeysamTofiq/persian-screen-ocr/releases/tag/v0.11.0)
+
+## Development update · 0.11.0
 
 **Persian Screen OCR is actively being developed and updated.**
 
@@ -14,7 +16,7 @@
 - **Coming next:** full support for converting Persian PDFs to Excel. You can [try the experimental importer](#experimental-pdf-import) in this version. Check the output against the original, especially for scanned pages.
 
 > [!WARNING]
-> Check amounts and identifiers against the source image before using the spreadsheet. In a test with Persian digits, Tesseract read `۱۲۵۰۰` as `۳۵`. You can correct the cells in the **Table / Excel** tab before saving.
+> Check amounts and identifiers against the source image before using the spreadsheet. Persian zeros, small type and mixed scripts can still cause errors. You can correct the cells in the **Table / Excel** tab before saving.
 
 ### Persian interface preview
 
@@ -26,7 +28,7 @@ This community fork builds on [NormCap](https://github.com/dynobo/normcap) by dy
 
 ## ✨ Features
 
-- **Persian OCR** — Full Farsi text recognition using Tesseract `fas+eng` models, with EasyOCR as an optional secondary engine for better digit accuracy.
+- **Persian OCR** — Local text recognition using Tesseract `fas+eng` models.
 - **Table to Excel** — Review rows, columns and numbers before export. Merged cells and wrapped text may need manual corrections.
 - **Word Export** — Save captured text as an editable `.docx` document with proper RTL paragraph direction.
 - **Result Dialog** — Review and edit text before copying, with tabs for plain text, table view, and source image preview.
@@ -38,6 +40,8 @@ This community fork builds on [NormCap](https://github.com/dynobo/normcap) by dy
 ---
 
 ## 🚀 Quick Start (Windows)
+
+Extract the entire Windows x64 ZIP and run `PersianScreenOCR.exe`. See [release notes and build instructions](RELEASE.md).
 
 ### From Source
 
@@ -59,18 +63,9 @@ If Tesseract isn't auto-detected:
 uv run --no-sync python start_persian.py --tesseract-dir "C:\Program Files\Tesseract-OCR"
 ```
 
-### Optional: EasyOCR for Better Digits
+### OCR dependencies
 
-> [!WARNING]
-> EasyOCR currently pulls in Pillow 13.0.0, which is affected by [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Until a patched version is available, use the default installation above. Screenshots, PDF previews and Office export work without EasyOCR.
-
-EasyOCR reads Persian digits more accurately than Tesseract alone (tested: ۱٬۹۵۰٬۰۰۰ read correctly). It runs as a secondary engine — Tesseract handles text, EasyOCR handles digits when confident.
-
-```powershell
-uv sync --extra build --extra pdf --extra easyocr --no-dev
-```
-
-Without EasyOCR or when system memory is low, the app silently falls back to Tesseract only. Models download to `~/.EasyOCR` on first run.
+This release uses Tesseract and renders PDF pages directly with PDFium. The optional EasyOCR installation extra is temporarily unavailable because it requires Pillow ([GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)). The integration for existing source installations is retained.
 
 ---
 
@@ -95,6 +90,8 @@ For best results with tables:
 2. Select only the table area, avoiding surrounding text.
 3. In the Table tab, verify columns, empty cells, and numbers before saving.
 4. Edit cells directly if needed, then click **Save Excel (.xlsx)**.
+
+Yellow cells in ruled tables need review. The additional check for small Persian digits in bold price lists uses `BTitrBd.ttf` only when already installed in the Windows Fonts folder. This font is not redistributed. Vazirmatn is included for the interface and matching larger digits.
 
 The table detection uses two approaches:
 - **Bordered tables:** Cell boundaries are detected from visible lines in the image.

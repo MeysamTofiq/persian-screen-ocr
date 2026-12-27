@@ -1,10 +1,5 @@
 """Run adjustments while packaging with briefcase during CI/CD."""
 
-import urllib.request
-import zipfile
-
-from retry import retry
-
 from platforms.utils import BuilderBase, bundle_tesseract_windows_ub_mannheim
 
 
@@ -14,22 +9,6 @@ class WindowsBriefcase(BuilderBase):
     binary_suffix = ""
     binary_extension = "msi"
     binary_platform = "x86_64-Windows"
-
-    @retry(tries=5, delay=1, backoff=2)
-    def _download_openssl(self) -> None:
-        """Download openssl needed for QNetwork https connections."""
-        # For mirrors see: https://wiki.openssl.org/index.php/Binaries
-        # openssl_url = "http://mirror.firedaemon.com/OpenSSL/openssl-1.1.1q.zip"
-        # openssl_url = "https://indy.fulgan.com/SSL/openssl-1.0.2u-x64_86-win64.zip"
-        openssl_url = "https://wiki.overbyte.eu/arch/openssl-4.0.1-win64.zip"
-        target_path = self.PROJECT_PATH / "normcap" / "resources" / "openssl"
-        target_path.mkdir(exist_ok=True)
-        zip_path = self.BUILD_PATH / "openssl.zip"
-        urllib.request.urlretrieve(openssl_url, zip_path)
-        with zipfile.ZipFile(zip_path, "r") as zip_ref:
-            zip_ref.extractall(target_path)
-
-        zip_path.unlink()
 
     def bundle_tesseract(self) -> None:
         """Download tesseract binaries including dependencies into resource path."""
@@ -43,5 +22,6 @@ class WindowsBriefcase(BuilderBase):
     def install_system_deps(self) -> None: ...
 
     def pre_framework(self) -> None:
+        # PySide6 ships Schannel on Windows. Python's urllib uses the SSL runtime
+        # provided by CPython. Neither requires a separate OpenSSL ZIP.
         self.bundle_tesseract()
-        self._download_openssl()

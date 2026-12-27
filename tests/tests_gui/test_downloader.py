@@ -15,7 +15,9 @@ def test_downloader_retrieves_website(qtbot: QtBot):
 
     # WHEN downloading an existing url
     test_url = "https://www.google.com"
-    with qtbot.wait_signal(downloader.com.on_download_finished) as result:
+    with qtbot.wait_signal(
+        downloader.com.on_download_finished, timeout=32000
+    ) as result:
         downloader.get(test_url)
 
     # THEN the triggered signal should receive raw data and the source url
@@ -26,8 +28,10 @@ def test_downloader_retrieves_website(qtbot: QtBot):
     assert "</html>" in raw.decode(encoding="utf-8", errors="ignore").lower()
 
 
-def test_downloader_not_existing_url_does_not_trigger_finished(caplog, qtbot: QtBot):
-    # TODO: Fix flakiness of this test
+def test_downloader_not_existing_url_does_not_trigger_finished(
+    caplog, qtbot: QtBot, mock_urlopen
+):
+    mock_urlopen(None)
     # GIVEN a Downloader instance
     downloader = Downloader()
 
@@ -36,7 +40,10 @@ def test_downloader_not_existing_url_does_not_trigger_finished(caplog, qtbot: Qt
 
     # THEN the download finished signal should not be triggered
     #   and the exception messages should be logged
-    with qtbot.assert_not_emitted(downloader.com.on_download_finished, wait=1500):
+    with (
+        qtbot.assert_not_emitted(downloader.com.on_download_finished),
+        qtbot.wait_signal(downloader.com.on_download_failed),
+    ):
         downloader.get(wrong_url)
 
     assert "ERROR" in caplog.text
@@ -44,7 +51,8 @@ def test_downloader_not_existing_url_does_not_trigger_finished(caplog, qtbot: Qt
     assert "could not download" in caplog.text.lower()
 
 
-def test_downloader_not_existing_url_triggers_failed(qtbot: QtBot):
+def test_downloader_not_existing_url_triggers_failed(qtbot: QtBot, mock_urlopen):
+    mock_urlopen(None)
     # GIVEN a Downloader instance
     downloader = Downloader()
 
@@ -81,7 +89,8 @@ def test_downloader_unsafe_url_raises(qtbot: QtBot):
     assert "from unsafe url" in result.args[0].lower()
 
 
-def test_worker_existing_url(qtbot):
+def test_worker_existing_url(qtbot, mock_urlopen):
+    mock_urlopen(b"sample response")
     # GIVEN a downloader Worker instance is initialized with a valid url
     test_url = "https://github.com"
     worker = Worker(test_url)
@@ -92,11 +101,12 @@ def test_worker_existing_url(qtbot):
 
     # THEN it should trigger the download finished signal
     #   and pass the raw data and source url as arguments
-    assert isinstance(signal.args[0], bytes)
+    assert signal.args[0] == b"sample response"
     assert signal.args[1] == test_url
 
 
-def test_worker_not_existing_url(qtbot):
+def test_worker_not_existing_url(qtbot, mock_urlopen):
+    mock_urlopen(None)
     # GIVEN a downloader Worker instance is initialized with a non existing url
     wrong_url = "https://dynobo.github.io/normcap/not_existing"
     worker = Worker(wrong_url)

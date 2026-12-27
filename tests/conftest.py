@@ -1,3 +1,4 @@
+import atexit
 import builtins
 import importlib
 import os
@@ -52,6 +53,22 @@ def qapp_cls():
             application.NormcapApp, "_register_global_shortcut", lambda *a: None
         )
         yield application.NormcapApp
+        # Release native Qt resources before interpreter teardown on Windows.
+        app = QtWidgets.QApplication.instance()
+        if platform.system() == "Windows" and isinstance(app, application.NormcapApp):
+            for name in ("_ocr_worker", "_pdf_worker", "_pdf_excel_worker"):
+                worker = getattr(app, name, None)
+                if isinstance(worker, QtCore.QThread) and worker.isRunning():
+                    assert worker.wait(10000), f"{name} still active after tests"
+            app.tray.hide()
+            atexit.unregister(app._socket_server.close)
+            app._socket_server.close()
+            app.closeAllWindows()
+            app.processEvents()
+            app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            # pytest-qt retains the application until Python exits. Close Qt
+            # while its native plugins and the Python wrappers are still alive.
+            app.shutdown()
     QtCore.QSettings("normcap_tests", settings_name).clear()
 
 

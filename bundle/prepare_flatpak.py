@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.error import URLError
 
 import yaml
-from platforms.utils import TESSDATA_SHA256, TESSDATA_URL, download_verified
+from platforms.ocr_assets import MODELS, download_verified
 from retry import retry
 
 MANIFEST_URL = (
@@ -20,13 +20,19 @@ MANIFEST_SHA256 = "e3acbc12e95e28ee8906f22671ff00100b490335d3154806604e2de233511
 def prepare(target: Path) -> str:
     target.mkdir(parents=True, exist_ok=True)
     source = target / "upstream.yml"
-    download_verified(MANIFEST_URL, source, MANIFEST_SHA256)
+    download_verified(source, MANIFEST_URL, MANIFEST_SHA256)
     manifest = yaml.safe_load(source.read_text(encoding="utf-8"))
     modules = manifest["modules"]
     native = {m["name"]: m for m in modules if isinstance(m, dict)}
+    # Keep the manifest's checksum and a second distribution host for outages.
+    kerberos = native["kerberos"]["sources"][0]
+    kerberos["mirror-urls"] = [kerberos["url"]]
+    kerberos["url"] = kerberos["url"].replace(
+        "https://kerberos.org/dist/", "https://web.mit.edu/kerberos/dist/"
+    )
     native["tessdata-fast"]["sources"] = [
-        {"type": "file", "url": f"{TESSDATA_URL}/{lang}.traineddata", "sha256": digest}
-        for lang, digest in TESSDATA_SHA256.items()
+        {"type": "file", "url": url, "sha256": digest}
+        for url, digest in MODELS.values()
     ]
 
     # The upstream updater only resolves NormCap's original dependencies. Use the
