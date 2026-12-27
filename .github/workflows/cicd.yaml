@@ -22,6 +22,24 @@ concurrency:
 permissions: {}
 
 jobs:
+  security:
+    name: Workflow and dependency checks
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.refToBuild || github.sha }}
+          persist-credentials: false
+      - uses: $/.github/actions/setup-python-uv
+      - name: Check GitHub Actions
+        run: uv run --locked zizmor --offline .github
+      - name: Audit application, PDF and development dependencies
+        run: uv audit --locked --preview-features audit-command --no-extra easyocr
+      - name: Audit all dependencies including optional EasyOCR
+        run: uv audit --locked --preview-features audit-command
+
   test:
     name: Lint & Test
     permissions:
@@ -87,8 +105,11 @@ jobs:
       - name: Prepare Windows
         if: startsWith(matrix.os, 'windows')
         run: |
-          $url = "https://digi.bib.uni-mannheim.de/tesseract/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
+          $url = "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
           Invoke-WebRequest -Uri $url -OutFile "tesseract_installer.exe"
+          if ((Get-FileHash tesseract_installer.exe -Algorithm SHA256).Hash -ne 'c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9') {
+            throw 'Unexpected Tesseract installer checksum'
+          }
           7z x tesseract_installer.exe -O"C:\Program Files\Tesseract-OCR"
 
           $chi_sim_url = "https://github.com/tesseract-ocr/tessdata_fast/raw/main/chi_sim.traineddata"
@@ -108,7 +129,7 @@ jobs:
 
       - name: Run project checks
         run: |
-          uv run poe cicd-check
+          uv run --locked --extra pdf poe cicd-test
         env:
           QT_DEBUG_PLUGINS: 1
 
@@ -138,7 +159,10 @@ jobs:
       - uses: $/.github/actions/setup-python-uv
 
       - name: Test build python package
-        run: uv build
+        run: |
+          uv run --locked poe locales-compile
+          uv build
+          python -c "from pathlib import Path; from zipfile import ZipFile; assert 'normcap/resources/locales/fa/LC_MESSAGES/messages.mo' in ZipFile(next(Path('dist').glob('*.whl'))).namelist()"
 
   test-flatpak:
     name: Test flatpak build
@@ -149,30 +173,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.refToBuild || github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.13"
+      - uses: $/.github/actions/setup-python-uv
 
       - name: Install flatpak
         run: |
           sudo apt update && sudo apt install -y flatpak flatpak-builder
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
-      - name: Clone flathub repo
+      - name: Prepare Flatpak with the checked-out sources
         shell: bash
-        run: git clone https://github.com/flathub/com.github.dynobo.normcap.git
-
-      - name: Run build script
-        env:
-          SOURCE: >-
-            ${{ github.event_name == 'workflow_dispatch'
-            && inputs.refToBuild
-            || github.sha }}
         run: |
-          cd com.github.dynobo.normcap
-          python update.py --keep --bundle "$SOURCE"
+          runtime=$(uv run --locked python bundle/prepare_flatpak.py)
+          flatpak install --user --noninteractive flathub "org.kde.Platform//$runtime" "org.kde.Sdk//$runtime"
+          python_version=$(flatpak run --user --sandbox --command=python3 "org.kde.Sdk//$runtime" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          uv export --locked --no-dev --extra pdf --no-emit-project --output-file build/flatpak/requirements.txt > /dev/null
+          uv run --locked python -m pip download --only-binary=:all: --require-hashes \
+            --python-version "$python_version" -r build/flatpak/requirements.txt -d build/flatpak/wheels
+          uv run --locked poe locales-compile
+          uv build --wheel --out-dir build/flatpak/wheels
+
+      - name: Build Flatpak offline from the prepared wheels
+        working-directory: build/flatpak
+        run: |
+          flatpak-builder --user --repo=repo build-dir manifest.json
+          flatpak build-bundle repo ../NormCap-0.0.1-x86_64.flatpak com.github.dynobo.normcap
 
       - name: Draft internal release
         uses: $/.github/actions/draft-release
@@ -294,6 +321,7 @@ jobs:
       # Needed to create/update the draft release and upload artifacts.
       contents: write
     needs:
+      - security
       - test
       - test-briefcase
       - test-flatpak
@@ -374,6 +402,7 @@ jobs:
       # Needed to push the built documentation to the gh-pages branch.
       contents: write
     needs:
+      - security
       - test
       - test-documentation
     if: |

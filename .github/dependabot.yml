@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/.github/actions/draft-release"
+      - "/.github/actions/setup-python-uv"
+    schedule:
+      interval: weekly
+      day: sunday
+      time: "00:00"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]

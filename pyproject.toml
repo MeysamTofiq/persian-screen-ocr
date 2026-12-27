@@ -101,8 +101,8 @@ icons-compile = [
 ]
 
 security = [
-  { cmd = "uv audit --preview-features audit-command" },
   { cmd = "zizmor --offline .github" },
+  { cmd = "uv audit --locked --preview-features audit-command" },
 ]
 
 version = "tbump"
@@ -138,7 +138,8 @@ bundle-dev = [
   { cmd = "python bundle/build.py --dev" },
 ]
 pre-commit = [ "format", "check", "quick-test", "chart" ]
-cicd-check = [ "format", "check", "security", "test" ]
+cicd-test = [ "format", "check", "test" ]
+cicd-check = [ "cicd-test", "security" ]
 
 inspect-trace = "viztracer --open --log_gc --ignore_c_function -- normcap/app.py"
 inspect-trace-view = "vizviewer {args:result.json}"
@@ -319,7 +320,9 @@ manylinux = "manylinux_2_34"
 manylinux_image_tag = "latest"
 system_requires = [
   "wget",
-  # "tesseract",
+  "cmake",
+  "gcc-c++",
+  "unzip",
   # wl-clipboard deps
   "wayland-devel",
   "wayland-protocols-devel",
@@ -333,22 +336,26 @@ system_requires = [
 dockerfile_extra_content = """
 USER root
 
-RUN dnf upgrade -y
-RUN wget https://picnico.de/tesseract-langpack-osd-5.0.0.rpm
-RUN wget https://picnico.de/tesseract-langpack-eng-5.0.0.rpm
-RUN wget https://picnico.de/tesseract-5.3.0-5.1.x86_64.rpm
-RUN dnf install -y ./tesseract-langpack-osd-5.0.0.rpm
-RUN dnf install -y ./tesseract-langpack-eng-5.0.0.rpm
-RUN dnf install -y ./tesseract-5.3.0-5.1.x86_64.rpm
-
 RUN dnf update -y
-RUN dnf install -y \
+RUN dnf --enablerepo=crb install -y \
+  leptonica-devel \
   qt6-qtwayland \
   xclip \
   xcb-util-cursor \
   xcb-util-wm \
   xcb-util-keysyms \
   xsel
+
+# The system package on Enterprise Linux 9 is Tesseract 4. Build version 5 for
+# the AppImage and use the language models bundled by BuilderBase.
+RUN wget -O tesseract.zip https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.1.zip \
+  && echo '291f4808d347410641d2b0d895ae424a45011e37c295067ee749648a2f58fef6  tesseract.zip' | sha256sum -c - \
+  && unzip -q tesseract.zip \
+  && cmake -S tesseract-5.5.1 -B tesseract-build -DCMAKE_BUILD_TYPE=Release \
+       -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TRAINING_TOOLS=OFF -DDISABLE_CURL=ON \
+  && cmake --build tesseract-build --parallel 2 \
+  && cmake --install tesseract-build \
+  && /usr/bin/tesseract --version
 
 RUN git clone https://github.com/bugaevc/wl-clipboard.git
 RUN cd wl-clipboard \
