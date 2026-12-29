@@ -1,8 +1,8 @@
-# Persian Screen OCR 0.11.0 · Windows x64
+# Persian Screen OCR 0.11.1 · Windows x64
 
 این نسخهٔ جامعهٔ کاربری بر پایهٔ [NormCap](https://github.com/dynobo/normcap) اثر dynobo، با مجوز GPL-3.0-or-later ساخته شده است. این بسته را تیم اصلی NormCap منتشر نکرده است.
 
-۱. فایل ZIP را کامل استخراج کنید. `PersianScreenOCR.exe` باید در کنار دو پوشهٔ `_internal` و `tesseract` بماند.
+۱. در نسخهٔ نصبی، پس از خوشامدگویی «بعدی» را بزنید و با «مرور» یک پوشهٔ جدید یا خالی انتخاب کنید. در نسخهٔ پرتابل، فایل ZIP را کامل استخراج کنید. `PersianScreenOCR.exe` باید در کنار دو پوشهٔ `_internal` و `tesseract` بماند.
 ۲. اگر قبلاً برنامه را باز کرده‌اید، ابتدا از منوی کنار ساعت از آن خارج شوید. تنها یک نسخه در هر لحظه اجرا می‌شود.
 ۳. فایل اجرایی را باز کنید. با `Win+Shift+O` دوباره یک ناحیه بگیرید. برای ویرایش و خروجی به زبانهٔ متن یا جدول بروید. برای PDF از دکمهٔ «افزودن فایل PDF…» استفاده کنید.
 
@@ -12,9 +12,13 @@
 
 ## Release notes
 
+- 0.11.1: Read grid lines and character positions in recognized digital Persian product tables. Keep the title, multi-line column labels, empty cells and Latin product codes in the right cells. Repair mixed-script part-number order from glyph positions. Excel keeps code columns as text and prices and quantities as numbers, with RTL layout, filters and frozen headings.
+- Offline Persian/English Windows Setup with a selectable installation folder, shortcuts and an uninstaller; a portable ZIP is also available. OCR models and bundled fonts load from folders with Persian names even without short path aliases. The offline smoke test explicitly releases Qt before interpreter teardown.
 - Persian and English screen capture, editable text and tables, Word and Excel export. The PDF importer is experimental.
 - Builds on 0.10.0 with additional checks for mixed-script words, Persian digits and numeric columns in ruled PDFs. Review OCR results before using them. Optional EasyOCR and Pillow are excluded from the Windows ZIP.
 - Based on NormCap by dynobo, modified by the Persian Screen OCR community. License: GPL-3.0-or-later, see `LICENSE`. Distribute the matching source archive alongside this ZIP. Source: https://github.com/MeysamTofiq/persian-screen-ocr
+
+See [full bilingual release notes](docs/releases/v0.11.1.md). Always review OCR-derived amounts and identifiers against the original. The packages are not digitally signed; Windows may show a SmartScreen warning.
 
 ## Build on Windows
 

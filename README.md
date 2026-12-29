@@ -2,18 +2,26 @@
 
 # Persian Screen OCR
 
-**Turn a screenshot of a Persian table into an editable Excel file.**
+**Convert Persian/English screen captures and PDF tables into editable Word and Excel files.**
 
 [🇮🇷 راهنمای فارسی، Word و Excel](README.fa.md) | Based on [NormCap](https://github.com/dynobo/normcap) by dynobo (GPL-3.0-or-later)
 
-**[Download for Windows x64 · دانلود نسخهٔ ویندوز](https://github.com/MeysamTofiq/persian-screen-ocr/releases/download/v0.11.0/PersianScreenOCR-0.11.0-windows-x64.zip)** · [Release notes, source and SHA-256 checksums](https://github.com/MeysamTofiq/persian-screen-ocr/releases/tag/v0.11.0)
+**[Windows x64 Setup · نصب‌کنندهٔ ۰٫۱۱٫۱](https://github.com/MeysamTofiq/persian-screen-ocr/releases/download/v0.11.1/PersianScreenOCR-0.11.1-Setup-x64.exe)** · [Portable ZIP](https://github.com/MeysamTofiq/persian-screen-ocr/releases/download/v0.11.1/PersianScreenOCR-0.11.1-windows-x64.zip) · [Release notes, source and SHA-256 checksums](https://github.com/MeysamTofiq/persian-screen-ocr/releases/tag/v0.11.1)
 
-## Development update · 0.11.0
+## What's new in 0.11.1
+
+- **Multi-page PDF to Excel:** one worksheet per page with extracted content, using the PDF text layer when usable and local OCR for scanned pages.
+- **Better ruled product tables:** read the actual PDF rules and character positions, retaining empty cells, titles and multi-line headers instead of merging neighboring descriptions and quantities.
+- **Mixed Persian/English repair:** reconstruct Latin part numbers from printed glyph positions, preserving letter/digit/separator order without reversing Persian sentences or rewriting identifiers.
+- **Typed, RTL spreadsheets:** keep code columns as left-to-right text and prices/quantities as numbers, with header filters and frozen heading rows.
+- **Offline Windows installer:** Persian/English setup, selectable destination, shortcuts and uninstaller; OCR models and bundled fonts now load from installation paths containing Persian letters.
+
+[Full bilingual release notes](docs/releases/v0.11.1.md)
 
 **Persian Screen OCR is actively being developed and updated.**
 
-- **Available now:** select a table on screen, compare the detected cells with the source image, edit the result and save it as Excel (`.xlsx`).
-- **Coming next:** full support for converting Persian PDFs to Excel. You can [try the experimental importer](#experimental-pdf-import) in this version. Check the output against the original, especially for scanned pages.
+- **Screen captures:** select a region, compare and edit the text/table, then save Word (`.docx`) or Excel (`.xlsx`).
+- **PDF files:** use [Add PDF file…](#experimental-pdf-import) to export all pages to an Excel workbook. PDF conversion remains experimental; check scans and complex layouts against the original.
 
 > [!WARNING]
 > Check amounts and identifiers against the source image before using the spreadsheet. Persian zeros, small type and mixed scripts can still cause errors. You can correct the cells in the **Table / Excel** tab before saving.
@@ -41,7 +49,7 @@ This community fork builds on [NormCap](https://github.com/dynobo/normcap) by dy
 
 ## 🚀 Quick Start (Windows)
 
-Extract the entire Windows x64 ZIP and run `PersianScreenOCR.exe`. See [release notes and build instructions](RELEASE.md).
+Run the Windows x64 Setup, click **Next** and choose a new or empty installation folder. Alternatively, extract the entire portable ZIP and run `PersianScreenOCR.exe`. Python, Tesseract and Microsoft Office do not need to be installed separately. See [release notes and build instructions](RELEASE.md).
 
 ### From Source
 
@@ -72,13 +80,13 @@ This release uses Tesseract and renders PDF pages directly with PDFium. The opti
 ## 📋 How It Works
 
 1. Press `Win+Shift+O` (or click the tray icon) to start capture.
-2. Draw a rectangle around the text or table you want.
-3. The result dialog opens with three tabs:
-   - **Text** — Editable plain text with RTL support.
-   - **Table / Excel** — Reconstructed table with editable cells.
-   - **Source Image** — The captured region for comparison.
-4. Use the buttons to **Copy**, **Search Google**, **Save Word (.docx)**, or **Save Excel (.xlsx)**.
-5. Click **Capture Again** for another region without restarting.
+1. Draw a rectangle around the text or table you want.
+1. The result dialog opens with three tabs:
+    - **Text** — Editable plain text with RTL support.
+    - **Table / Excel** — Reconstructed table with editable cells.
+    - **Source Image** — The captured region for comparison.
+1. Use the buttons to **Copy**, **Search Google**, **Save Word (.docx)**, or **Save Excel (.xlsx)**.
+1. Click **Capture Again** for another region without restarting.
 
 ---
 
@@ -87,13 +95,14 @@ This release uses Tesseract and renders PDF pages directly with PDFium. The opti
 For best results with tables:
 
 1. Enable **"Table / aligned text"** mode from the gear menu (uses Tesseract PSM 6 for aligned text).
-2. Select only the table area, avoiding surrounding text.
-3. In the Table tab, verify columns, empty cells, and numbers before saving.
-4. Edit cells directly if needed, then click **Save Excel (.xlsx)**.
+1. Select only the table area, avoiding surrounding text.
+1. In the Table tab, verify columns, empty cells, and numbers before saving.
+1. Edit cells directly if needed, then click **Save Excel (.xlsx)**.
 
 Yellow cells in ruled tables need review. The additional check for small Persian digits in bold price lists uses `BTitrBd.ttf` only when already installed in the Windows Fonts folder. This font is not redistributed. Vazirmatn is included for the interface and matching larger digits.
 
 The table detection uses two approaches:
+
 - **Bordered tables:** Cell boundaries are detected from visible lines in the image.
 - **Borderless tables:** Rows and columns are inferred from word coordinates and spacing.
 
@@ -105,7 +114,9 @@ Persian numbers (e.g., `۱۲٬۵۰۰`) are converted to proper numeric Excel cel
 
 Choose **Add PDF file…** in the capture window, the result dialog or the tray menu. Select a PDF and choose where to save the `.xlsx` file. The importer creates a separate worksheet for each page with extracted content. It uses the PDF text layer when available and falls back to OCR when needed.
 
-To review a single page, use the page number starting at 1:
+For recognized ruled product tables in digital PDFs, the importer assigns characters to real cell boundaries and repairs mixed-script part numbers such as `AB003/1Z` using their printed positions. Codes stay text; amounts and quantities become numeric cells. Titles and multi-line headers are retained, with RTL layout, filters and frozen headings. This does **not** guarantee accurate OCR for scanned pages, borderless tables or unusual layouts.
+
+To review a single page and optionally save its text/table as Word, use the page number starting at 1. The GUI's all-page converter exports Excel:
 
 ```powershell
 uv run --no-sync python start_persian.py --pdf "C:\path\file.pdf" --pdf-page 2
