@@ -22,6 +22,20 @@ def test_get_languages(tesseract_cmd, tessdata_path):
     assert langs
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows path handling")
+def test_unicode_model_directory_on_volume_without_short_names(monkeypatch):
+    folder = r"D:\نصب\Screen OCR\tessdata"
+    monkeypatch.setattr(tesseract, "get_short_path", lambda path: path)
+
+    def run(args, **kwargs):
+        assert kwargs["cwd"] == folder
+        assert args[-2:] == ["--tessdata-dir", "."]
+        return subprocess.CompletedProcess(args, 0, stdout="eng\nfas\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert tesseract.get_languages("tesseract.exe", folder) == ["eng", "fas"]
+
+
 def test_get_languages_on_windows(monkeypatch, tesseract_cmd, tessdata_path):
     def mocked_output(*_, **__):
         return subprocess.CompletedProcess(

@@ -60,11 +60,21 @@ def _raise_on_error(proc: subprocess.CompletedProcess) -> None:
 
 def _run_command(cmd_args: list[str]) -> str:
     logger.debug("Executing '%s'", " ".join(cmd_args))
+    cwd = None
+    if sys.platform == "win32" and "--tessdata-dir" in cmd_args:
+        index = cmd_args.index("--tessdata-dir") + 1
+        # Volumes without 8.3 aliases leave Unicode in the short path. Windows
+        # accepts a Unicode working directory even when Tesseract's argv cannot.
+        if not cmd_args[index].isascii():
+            cwd = cmd_args[index]
+            cmd_args = cmd_args.copy()
+            cmd_args[index] = "."
     try:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", None)
         kwargs = {"creationflags": creationflags} if creationflags else {}
         proc = subprocess.run(  # noqa: S603
             cmd_args,
+            cwd=cwd,
             capture_output=True,
             text=True,
             check=False,

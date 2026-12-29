@@ -19,8 +19,11 @@ from normcap.system.info import get_resources_path
 
 def _sample() -> QtGui.QImage:
     font = get_resources_path() / "fonts" / "Vazirmatn-Regular.ttf"
-    font_id = QtGui.QFontDatabase.addApplicationFont(str(font))
-    family = QtGui.QFontDatabase.applicationFontFamilies(font_id)[0]
+    font_id = QtGui.QFontDatabase.addApplicationFontFromData(font.read_bytes())
+    families = QtGui.QFontDatabase.applicationFontFamilies(font_id)
+    if not families:
+        raise RuntimeError("Could not load the bundled Vazirmatn font")
+    family = families[0]
     image = QtGui.QImage(820, 95, QtGui.QImage.Format.Format_RGB32)
     image.fill(QtCore.Qt.GlobalColor.white)
     with QtGui.QPainter(image) as painter:
@@ -56,8 +59,9 @@ def _check_documents(folder: Path, image: QtGui.QImage, text: str) -> None:
     book.close()
 
 
-def check_installation(directory: Path, report: Path) -> None:
-    app = QtWidgets.QApplication([])
+def _check_components(
+    directory: Path, app: QtWidgets.QApplication
+) -> dict[str, str | list[str]]:
     cmd = directory / "tesseract.exe"
     data = directory / "tessdata"
     languages = tesseract.get_languages(cmd, data)
@@ -83,17 +87,27 @@ def check_installation(directory: Path, report: Path) -> None:
     ):
         raise RuntimeError("Persian review dialog failed")
     dialog.close()
+    dialog.deleteLater()
     app.processEvents()
     with tempfile.TemporaryDirectory() as tmp:
         _check_documents(Path(tmp), image, text)
+    return {
+        "version": __version__,
+        "languages": languages,
+        "ocr": text,
+        "checks": ["Qt", "PDF", "DOCX", "XLSX"],
+    }
+
+
+def check_installation(directory: Path, report: Path) -> None:
+    app = QtWidgets.QApplication([])
+    try:
+        data = _check_components(directory, app)
+    finally:
+        # Release Qt's native plugins while their Python wrappers are still alive.
+        # Interpreter teardown can otherwise fail intermittently on Windows.
+        app.closeAllWindows()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        app.shutdown()
     with report.open("x", encoding="utf-8") as stream:
-        json.dump(
-            {
-                "version": __version__,
-                "languages": languages,
-                "ocr": text,
-                "checks": ["Qt", "PDF", "DOCX", "XLSX"],
-            },
-            stream,
-            ensure_ascii=False,
-        )
+        json.dump(data, stream, ensure_ascii=False)

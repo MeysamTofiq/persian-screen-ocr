@@ -145,7 +145,7 @@ def test_optional_font_missing_keeps_original(monkeypatch, qapp):
 )
 def test_missing_digits_require_a_clear_glyph_match(qapp, shown, ocr, expected):
     path = get_resources_path() / "fonts/Vazirmatn-Regular.ttf"
-    font_id = QtGui.QFontDatabase.addApplicationFont(str(path))
+    font_id = QtGui.QFontDatabase.addApplicationFontFromData(path.read_bytes())
     font = QtGui.QFont(QtGui.QFontDatabase.applicationFontFamilies(font_id)[0])
     font.setPixelSize(30)
     image = QtGui.QImage(200, 80, QtGui.QImage.Format.Format_RGB32)

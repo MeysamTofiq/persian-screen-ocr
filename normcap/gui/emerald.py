@@ -59,6 +59,7 @@ def apply(widget: QtWidgets.QWidget) -> None:
     if "Vazirmatn" not in QtGui.QFontDatabase.families():
         fonts = Path(__file__).resolve().parents[1] / "resources" / "fonts"
         for path in fonts.glob("Vazirmatn-*.ttf"):
-            QtGui.QFontDatabase.addApplicationFont(str(path))
+            # Windows may reject a valid font filename containing Persian letters.
+            QtGui.QFontDatabase.addApplicationFontFromData(path.read_bytes())
     widget.setFont(QtGui.QFont("Vazirmatn", 10))
     widget.setStyleSheet(STYLE)
