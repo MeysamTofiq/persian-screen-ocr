@@ -109,6 +109,35 @@ def test_screenshot_export_keeps_identifiers_as_text(tmp_path, header):
     assert sheet["B2"].value == 12500
 
 
+@pytest.mark.parametrize("multiple", [True, False])
+def test_price_sheet_with_title_keeps_both_ids_literal(tmp_path, multiple):
+    rows = [
+        ["فهرست آزمایشی", "", "", "", ""],
+        ["ردیف", "کد", "کد محصول", "تعداد", "قیمت"],
+        ["1", "235", "AB003/1Z", "١٢", "۲۳٬۰۰۰"],
+        ["2", "003", "=1+2", "۵", "12,000"],
+    ]
+    path = tmp_path / "items.xlsx"
+    if multiple:
+        save_excel_pages(path, [("Items", rows, True)])
+    else:
+        save_excel(path, rows, rtl=True)
+    book = load_workbook(path)
+    sheet = book.active
+    assert sheet.sheet_view.rightToLeft
+    assert str(sheet.merged_cells) == "A1:E1"
+    assert sheet.freeze_panes == "A3"
+    assert sheet.auto_filter.ref == "A2:E4"
+    assert sheet["B3"].value == "235"
+    assert sheet["C3"].value == "AB003/1Z"
+    assert sheet["C3"].alignment.readingOrder == 1
+    assert sheet["C4"].data_type == "s"
+    assert sheet["D3"].value == 12
+    assert sheet["E3"].value == 23000
+    assert sheet["E3"].data_type == "n"
+    book.close()
+
+
 def test_docx_roundtrip_keeps_mixed_text_and_paragraph_direction(tmp_path):
     path = tmp_path / "text.docx"
     text = "مدل HP و USB در PDF ثبت شد\nEnglish text 123\nHP-240 برای چاپ آماده است"

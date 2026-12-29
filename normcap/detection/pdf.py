@@ -2,6 +2,7 @@
 
 import re
 import statistics
+from bisect import bisect_right
 from dataclasses import dataclass
 from importlib import import_module
 from os import PathLike
@@ -11,6 +12,7 @@ from typing import Protocol
 
 from PySide6 import QtGui
 
+from normcap.detection import pdf_grid
 from normcap.detection.ocr.models import OcrTable
 
 _MIN_TEXT_LENGTH = 20
@@ -73,7 +75,9 @@ def _text_layer_is_usable(text: str, *, require_rtl: bool = True) -> bool:
     return control_count / len(visible) < _MAX_CONTROL_CHARACTER_SHARE
 
 
-def _page_words(text_page: _TextPage, page_height: float) -> list[dict]:
+def _page_words(
+    text_page: _TextPage, page_height: float, grid: pdf_grid.Grid | None = None
+) -> list[dict]:
     text = text_page.get_text_range()
     words: list[dict] = []
     chars: list[str] = []
@@ -88,9 +92,10 @@ def _page_words(text_page: _TextPage, page_height: float) -> list[dict]:
         right = max(box[2] for box in boxes)
         top_pdf = max(box[3] for box in boxes)
         bottom_pdf = min(box[1] for box in boxes)
+        token = "".join(chars)
         words.append(
             {
-                "text": "".join(chars),
+                "text": pdf_grid.visual_token(token, boxes) if grid else token,
                 "left": round(left),
                 "top": round(page_height - top_pdf),
                 "width": max(1, round(right - left)),
@@ -103,6 +108,7 @@ def _page_words(text_page: _TextPage, page_height: float) -> list[dict]:
         )
         chars, boxes = [], []
 
+    column = None
     for index, char in enumerate(text):
         if char in "\r\n":
             flush()
@@ -115,6 +121,13 @@ def _page_words(text_page: _TextPage, page_height: float) -> list[dict]:
         box = text_page.get_charbox(index)
         if box[2] <= box[0] or box[3] <= box[1]:
             continue
+        if grid:
+            # An adjacent description and quantity can have no PDF whitespace.
+            current = bisect_right(grid.xs, (box[0] + box[2]) / 2)
+            y = page_height - (box[1] + box[3]) / 2
+            if column != current and grid.ys[int(grid.title)] <= y < grid.ys[-1]:
+                flush()
+            column = current
         chars.append(char)
         boxes.append(box)
     flush()
@@ -544,12 +557,24 @@ def extract_page(
         if not _text_layer_is_usable(text, require_rtl=require_rtl):
             return PdfPageData(text="", words=[], image=image, text_layer_used=False)
         page_height = float(page.get_size()[1])
-        table_rows = _price_list_table_rows(text_page)
+        grid = None
+        if not page.get_rotation():
+            paths = page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_PATH])
+            grid = pdf_grid.find_grid((obj.get_bounds() for obj in paths), page_height)
+        words = _page_words(text_page, page_height, grid)
+        table = pdf_grid.product_table(grid, words, render_scale) if grid else None
+        table_rows = (
+            table.rows(rtl=True) if table else _price_list_table_rows(text_page)
+        )
+        if grid and table and table_rows and all(map(grid.contains, words)):
+            # Only replace the page text if the table covers the entire page.
+            text = "\n".join("\t".join(row).rstrip() for row in table_rows)
         return PdfPageData(
             text=text.replace("\r\n", "\n").replace("\r", "\n").strip(),
-            words=_page_words(text_page, page_height),
+            words=words,
             image=image,
             text_layer_used=True,
+            table=table,
             table_rows=table_rows,
         )
     finally:

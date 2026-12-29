@@ -5,7 +5,11 @@ import statistics
 import unicodedata
 from itertools import pairwise
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
+
+if TYPE_CHECKING:
+    from openpyxl.worksheet.worksheet import Worksheet
 
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\Z")
@@ -190,44 +194,76 @@ def _identifier_columns(headers: list[str]) -> set[int]:
     }
 
 
+def _header_row(rows: list[list[str]]) -> int:
+    """Account for a full-width title above a product table's column labels."""
+    if (
+        len(rows) > 2  # noqa: PLR2004
+        and rows[0]
+        and rows[0][0].strip()
+        and not any(value.strip() for value in rows[0][1:])
+        and _identifier_columns(rows[1])
+        and sum(bool(value.strip()) for value in rows[1]) >= 3  # noqa: PLR2004
+    ):
+        return 2
+    return 1
+
+
 def save_excel(path: Path, rows: list[list[str]], *, rtl: bool = False) -> None:
     """Write a real workbook with typed numbers and literal untrusted strings."""
-    from openpyxl import Workbook
+    if not rows or not any(any(cell.strip() for cell in row) for row in rows):
+        raise ValueError("The table is empty.")
+    save_excel_pages(path, [("OCR", rows, rtl)])
+
+
+def _write_sheet(sheet: "Worksheet", rows: list[list[str]], *, rtl: bool) -> None:
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
 
-    if not rows or not any(any(cell.strip() for cell in row) for row in rows):
-        raise ValueError("The table is empty.")
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "OCR"
     sheet.sheet_view.rightToLeft = rtl
-    sheet.freeze_panes = "A2"
-    identifier_columns = _identifier_columns(rows[0])
+    header = _header_row(rows)
+    sheet.freeze_panes = f"A{header + 1}"
+    identifier_columns = _identifier_columns(rows[header - 1])
+    has_filter = bool(identifier_columns) and len(rows) > header
     for row_index, row in enumerate(rows, start=1):
+        heading = has_filter and row_index <= header
         for column, text in enumerate(row, start=1):
-            value = text if column in identifier_columns else excel_value(text)
+            is_code = column in identifier_columns and row_index > header
+            value = text if is_code or heading else excel_value(text)
             cell = sheet.cell(row_index, column, value)
             if isinstance(value, str):
                 # An OCR string starting with '=' must never become a formula.
                 cell.data_type = "s"
+                if is_code:
+                    cell.number_format = "@"
             elif text.strip().endswith(("%", "٪")):
                 cell.number_format = "0.##%"
-            cell.font = Font(name="Arial", size=11)
+            elif isinstance(value, int):
+                cell.number_format = "#,##0"
+            cell.font = Font(name="Arial", size=11, bold=heading)
             cell.alignment = Alignment(
                 horizontal="right" if rtl else "left",
                 vertical="top",
                 wrap_text=True,
-                readingOrder=2 if rtl else 1,
+                readingOrder=2 if rtl and not is_code else 1,
             )
+    if header > 1:
+        sheet.merge_cells(
+            start_row=1, end_row=1, start_column=1, end_column=sheet.max_column
+        )
+        sheet["A1"].alignment = Alignment(
+            horizontal="center", readingOrder=2 if rtl else 1
+        )
+    if has_filter:
+        right = get_column_letter(sheet.max_column)
+        sheet.auto_filter.ref = f"A{header}:{right}{sheet.max_row}"
     for column in range(1, sheet.max_column + 1):
         width = max(
-            len(str(row[column - 1])) if len(row) >= column else 0 for row in rows
+            len(row[column - 1]) if len(row) >= column else 0
+            for row in rows[header - 1 :]
         )
         sheet.column_dimensions[get_column_letter(column)].width = min(
-            60, max(12, width + 3)
+            60, max(12, width + (6 if has_filter else 3))
         )
-    workbook.save(path)
 
 
 def save_excel_pages(
@@ -235,8 +271,6 @@ def save_excel_pages(
 ) -> None:
     """Write one editable worksheet per PDF page."""
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font
-    from openpyxl.utils import get_column_letter
 
     nonempty_pages = [
         (name, rows, rtl)
@@ -250,33 +284,7 @@ def save_excel_pages(
     workbook.remove(workbook.active)
     for name, rows, rtl in nonempty_pages:
         sheet = workbook.create_sheet(title=name[:31])
-        sheet.sheet_view.rightToLeft = rtl
-        sheet.freeze_panes = "A2"
-        identifier_columns = _identifier_columns(rows[0])
-        for row_index, row in enumerate(rows, start=1):
-            for column, text in enumerate(row, start=1):
-                value = text if column in identifier_columns else excel_value(text)
-                cell = sheet.cell(row_index, column, value)
-                if isinstance(value, str):
-                    cell.data_type = "s"
-                elif text.strip().endswith(("%", "٪")):
-                    cell.number_format = "0.##%"
-                elif isinstance(value, (int, float)):
-                    cell.number_format = "#,##0.##"
-                cell.font = Font(name="Arial", size=11)
-                cell.alignment = Alignment(
-                    horizontal="right" if rtl else "left",
-                    vertical="top",
-                    wrap_text=True,
-                    readingOrder=2 if rtl else 1,
-                )
-        for column in range(1, sheet.max_column + 1):
-            width = max(
-                len(str(row[column - 1])) if len(row) >= column else 0 for row in rows
-            )
-            sheet.column_dimensions[get_column_letter(column)].width = min(
-                60, max(12, width + 3)
-            )
+        _write_sheet(sheet, rows, rtl=rtl)
     workbook.save(path)
 
 
